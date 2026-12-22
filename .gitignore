@@ -1,0 +1,13 @@
+.venv
+.env
+__pycache__
+*.pyc
+# The settings file holds the ThingSpeak write API key: copy config.example.yaml
+config.yaml
+.pytest_cache
+.mypy_cache
+.ruff_cache
+# Windows build (windows/build.ps1)
+.venv-windows
+build
+dist

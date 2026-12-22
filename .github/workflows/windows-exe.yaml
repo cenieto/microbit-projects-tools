@@ -1,0 +1,39 @@
+name: estacion-thingspeak.exe
+
+# Builds the Windows program on every push; on a tag like v0.2.0 it is also attached to
+# the GitHub release of the tag, where the instructions of microbit-projects link to.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build
+        shell: pwsh
+        env:
+          PYTHON: python
+        run: ./windows/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: estacion-thingspeak
+          path: dist/estacion-thingspeak.exe
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release view $env:GITHUB_REF_NAME 2>$null
+          if ($LASTEXITCODE -ne 0) { gh release create $env:GITHUB_REF_NAME --generate-notes }
+          gh release upload $env:GITHUB_REF_NAME dist/estacion-thingspeak.exe --clobber

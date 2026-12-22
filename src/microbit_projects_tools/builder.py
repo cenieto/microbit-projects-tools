@@ -1,0 +1,195 @@
+from typing import Any
+
+from microbit_projects_tools.pipeline import DataPipeline
+from microbit_projects_tools.readers.abcs import ReaderAbstract, ReaderAbstractConfig
+from microbit_projects_tools.readers.makecode_file import (
+    MakeCodeFileReader,
+    MakeCodeFileReaderConfig,
+)
+from microbit_projects_tools.readers.sequence import (
+    SequenceReader,
+    SequenceReaderConfig,
+)
+from microbit_projects_tools.readers.simulated import (
+    SimulatedHumidityReaderConfig,
+    SimulatedPressureReaderConfig,
+    SimulatedReader,
+    SimulatedTemperatureReaderConfig,
+)
+from microbit_projects_tools.readers.text_file import (
+    TextFileReader,
+    TextFileReaderConfig,
+)
+from microbit_projects_tools.readers.timestamp import (
+    TimestampReader,
+    TimestampReaderConfig,
+)
+from microbit_projects_tools.senders.abcs import SenderAbstract, SenderAbstractConfig
+from microbit_projects_tools.senders.screen import ScreenSender, ScreenSenderConfig
+from microbit_projects_tools.senders.thingspeak import (
+    ThingSpeakSender,
+    ThingSpeakSenderConfig,
+)
+from microbit_projects_tools.settings import Settings
+from microbit_projects_tools.transformers.abcs import (
+    TransformerAbstract,
+    TransformerAbstractConfig,
+)
+from microbit_projects_tools.transformers.identity import (
+    IdentityTransformer,
+    IdentityTransformerConfig,
+)
+
+READERS: dict[type[ReaderAbstractConfig], type[ReaderAbstract[Any]]] = {
+    TextFileReaderConfig: TextFileReader,
+    MakeCodeFileReaderConfig: MakeCodeFileReader,
+    TimestampReaderConfig: TimestampReader,
+    SimulatedTemperatureReaderConfig: SimulatedReader,
+    SimulatedPressureReaderConfig: SimulatedReader,
+    SimulatedHumidityReaderConfig: SimulatedReader,
+    SequenceReaderConfig: SequenceReader,
+}
+"""Maps each reader configuration class to the reader class it builds."""
+
+SENDERS: dict[type[SenderAbstractConfig], type[SenderAbstract]] = {
+    ScreenSenderConfig: ScreenSender,
+    ThingSpeakSenderConfig: ThingSpeakSender,
+}
+"""Maps each sender configuration class to the sender class it builds."""
+
+TRANSFORMERS: dict[type[TransformerAbstractConfig], type[TransformerAbstract]] = {
+    IdentityTransformerConfig: IdentityTransformer,
+}
+"""Maps each transformer configuration class to the transformer class it builds."""
+
+BuildableConfig = (
+    ReaderAbstractConfig | SenderAbstractConfig | TransformerAbstractConfig
+)
+Buildable = ReaderAbstract[Any] | SenderAbstract | TransformerAbstract
+
+
+def build(config: BuildableConfig) -> Buildable:
+    """
+    Builds the object that matches the given configuration, downstream objects first.
+
+    Every field of the configuration whose value is a buildable configuration, or
+    a list of them, is built first (recursively) and passed to the constructor as a
+    keyword argument with the field's name. For example, SequenceReaderConfig.readers
+    becomes SequenceReader(config, readers=[...]).
+
+    The lookup uses the exact class of the configuration, so a subclass of a registered
+    configuration class must be registered itself.
+
+    Args:
+        config: The configuration of the object to build.
+
+    Returns:
+        The object, initialized with the configuration and its downstream objects.
+
+    Raises:
+        ValueError: If nothing is registered for a configuration class.
+    """
+    registry: dict[type[Any], type[Any]] = {**READERS, **SENDERS, **TRANSFORMERS}
+    try:
+        built_class = registry[type(config)]
+    except KeyError:
+        raise ValueError(f"Nothing registered for {type(config).__name__}") from None
+
+    dependencies: dict[str, Any] = {}
+    for name in type(config).model_fields:
+        value = getattr(config, name)
+        if isinstance(value, BuildableConfig):
+            dependencies[name] = build(value)
+        elif isinstance(value, list) and any(
+            isinstance(item, BuildableConfig) for item in value
+        ):
+            dependencies[name] = [build(item) for item in value]
+
+    built: Buildable = built_class(config, **dependencies)
+    return built
+
+
+def build_reader(config: ReaderAbstractConfig) -> ReaderAbstract[Any]:
+    """
+    Builds the reader that matches the given configuration; see build().
+    """
+    reader = build(config)
+    assert isinstance(reader, ReaderAbstract)
+    return reader
+
+
+def build_sender(config: SenderAbstractConfig) -> SenderAbstract:
+    """
+    Builds the sender that matches the given configuration; see build().
+    """
+    sender = build(config)
+    assert isinstance(sender, SenderAbstract)
+    return sender
+
+
+def build_transformer(config: TransformerAbstractConfig) -> TransformerAbstract:
+    """
+    Builds the transformer that matches the given configuration; see build().
+    """
+    transformer = build(config)
+    assert isinstance(transformer, TransformerAbstract)
+    return transformer
+
+
+def build_from_settings(settings: Settings) -> SequenceReader:
+    """
+    Builds the top-level SequenceReader from the readers in the settings.
+
+    Args:
+        settings: The application settings.
+
+    Returns:
+        A SequenceReader over every reader in settings.readers.
+    """
+    reader = build_reader(SequenceReaderConfig(readers=settings.readers))
+    assert isinstance(reader, SequenceReader)
+    return reader
+
+
+def build_senders(settings: Settings) -> list[SenderAbstract]:
+    """
+    Builds every sender in the settings, in order.
+
+    Args:
+        settings: The application settings.
+
+    Returns:
+        One sender per item of settings.senders.
+    """
+    return [build_sender(config) for config in settings.senders]
+
+
+def build_transformers(settings: Settings) -> list[TransformerAbstract]:
+    """
+    Builds every transformer in the settings, in order.
+
+    Args:
+        settings: The application settings.
+
+    Returns:
+        One transformer per item of settings.transformers.
+    """
+    return [build_transformer(config) for config in settings.transformers]
+
+
+def build_pipeline(settings: Settings) -> DataPipeline:
+    """
+    Builds the DataPipeline with every reader, transformer and sender in the settings.
+
+    Args:
+        settings: The application settings.
+
+    Returns:
+        The pipeline, ready to run.
+    """
+    return DataPipeline(
+        config=settings.pipeline,
+        reader=build_from_settings(settings),
+        senders=build_senders(settings),
+        transformers=build_transformers(settings),
+    )
