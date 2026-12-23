@@ -7,6 +7,7 @@ from pydantic import Field
 from microbit_projects_tools.models.data import Data, DataError
 from microbit_projects_tools.readers.abcs import ReaderAbstract, ReaderAbstractConfig
 from microbit_projects_tools.readers.makecode_file import MakeCodeFileReaderConfig
+from microbit_projects_tools.readers.serial_port import SerialPortReaderConfig
 from microbit_projects_tools.readers.simulated import (
     SimulatedHumidityReaderConfig,
     SimulatedPressureReaderConfig,
@@ -33,6 +34,7 @@ class SequenceReaderConfig(ReaderAbstractConfig):
 ReaderConfig = Annotated[
     TextFileReaderConfig
     | MakeCodeFileReaderConfig
+    | SerialPortReaderConfig
     | TimestampReaderConfig
     | SimulatedTemperatureReaderConfig
     | SimulatedPressureReaderConfig

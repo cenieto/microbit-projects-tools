@@ -10,6 +10,10 @@ from microbit_projects_tools.readers.sequence import (
     SequenceReader,
     SequenceReaderConfig,
 )
+from microbit_projects_tools.readers.serial_port import (
+    SerialPortReader,
+    SerialPortReaderConfig,
+)
 from microbit_projects_tools.readers.simulated import (
     SimulatedHumidityReaderConfig,
     SimulatedPressureReaderConfig,
@@ -43,6 +47,7 @@ from microbit_projects_tools.transformers.identity import (
 READERS: dict[type[ReaderAbstractConfig], type[ReaderAbstract[Any]]] = {
     TextFileReaderConfig: TextFileReader,
     MakeCodeFileReaderConfig: MakeCodeFileReader,
+    SerialPortReaderConfig: SerialPortReader,
     TimestampReaderConfig: TimestampReader,
     SimulatedTemperatureReaderConfig: SimulatedReader,
     SimulatedPressureReaderConfig: SimulatedReader,

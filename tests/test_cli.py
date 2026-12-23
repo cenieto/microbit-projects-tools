@@ -1,3 +1,4 @@
+import argparse
 import asyncio
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -6,6 +7,12 @@ import httpx
 import pytest
 
 from microbit_projects_tools import cli
+from microbit_projects_tools.models.data import Data, DataError
+from microbit_projects_tools.readers import serial_port
+from microbit_projects_tools.readers.serial_port import SERIAL_PORT_KEY
+from microbit_projects_tools.senders.thingspeak import SendReport
+from microbit_projects_tools.traffic import TrafficMeter
+from microbit_projects_tools.upload import UPLOAD_TIME
 
 
 class FakeThingSpeak:
@@ -20,9 +27,32 @@ class FakeThingSpeak:
         return httpx.Response(200, text=str(len(self.forms)))
 
 
-def test_pipeline_posts_one_line_per_cycle(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+STATION_FIELDS = {
+    1: UPLOAD_TIME,
+    2: "temperatura",
+    3: "presion",
+    4: "humedad",
+    5: "bateria",
+}
+
+
+def make_reporter(
+    meter: TrafficMeter | None = None,
+) -> tuple[cli.ConsoleReporter, list[str], list[str]]:
+    """A reporter that collects its normal lines and its problems."""
+    lines: list[str] = []
+    problems: list[str] = []
+    reporter = cli.ConsoleReporter(
+        names=STATION_FIELDS,
+        meter=meter or TrafficMeter(),
+        seconds_between_messages=20,
+        write=lines.append,
+        write_problem=problems.append,
+    )
+    return reporter, lines, problems
+
+
+def test_file_pipeline_posts_one_line_per_cycle(tmp_path: Path) -> None:
     path = tmp_path / "datos.txt"
     path.write_text(
         '{"temperatura":21,"presion":1013,"humedad":50,"bateria":3.9}\n'
@@ -30,10 +60,13 @@ def test_pipeline_posts_one_line_per_cycle(
         '{"temperatura":22,"presion":1012,"humedad":51,"bateria":3.9}\n'
     )
     server = FakeThingSpeak()
+    reporter, _, _ = make_reporter()
     pipeline = cli.build_file_pipeline(
         channel_id=7,
         api_key="WRITEKEY",
         file_path=path,
+        fields=STATION_FIELDS,
+        reporter=reporter,
         transport=httpx.MockTransport(server),
     )
 
@@ -51,7 +84,159 @@ def test_pipeline_posts_one_line_per_cycle(
         "field5": "3.9",
     }
     assert server.forms[1]["field2"] == "22.0"
-    assert capsys.readouterr().out == "Entrada 1 subida\nEntrada 2 subida\n"
+
+
+def test_file_pipeline_tells_each_entry_with_the_answer_of_the_server(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('{"temperatura":21}\n')
+    reporter, lines, _ = make_reporter()
+    pipeline = cli.build_file_pipeline(
+        channel_id=7,
+        api_key="K",
+        file_path=path,
+        fields={2: "temperatura"},
+        reporter=reporter,
+        transport=httpx.MockTransport(FakeThingSpeak()),
+    )
+
+    asyncio.run(pipeline.run_cycle())
+
+    assert lines[0].startswith("Entrada 1 subida: temperatura=21 (HTTPS 200")
+
+
+def test_file_pipeline_tells_the_use_of_data_when_the_file_is_used_up(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('{"temperatura":21}\n')
+    meter = TrafficMeter(sent_bytes=2000, received_bytes=3000, request_count=1)
+    reporter, lines, _ = make_reporter(meter)
+    pipeline = cli.build_file_pipeline(
+        channel_id=7,
+        api_key="K",
+        file_path=path,
+        fields={2: "temperatura"},
+        reporter=reporter,
+        transport=httpx.MockTransport(FakeThingSpeak()),
+    )
+
+    asyncio.run(pipeline.run_cycle())
+    asyncio.run(pipeline.run_cycle())
+
+    text = "\n".join(lines)
+    assert "No quedan líneas por enviar." in text
+    assert "Consumo total" in text
+    assert "Consumo medio por mensaje" in text
+    assert "Consumo al día" in text
+
+
+def test_the_use_of_data_is_told_only_once_when_the_file_stays_used_up(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('{"temperatura":21}\n')
+    reporter, lines, _ = make_reporter()
+    pipeline = cli.build_file_pipeline(
+        channel_id=7,
+        api_key="K",
+        file_path=path,
+        fields={2: "temperatura"},
+        reporter=reporter,
+        transport=httpx.MockTransport(FakeThingSpeak()),
+    )
+
+    for _ in range(4):
+        asyncio.run(pipeline.run_cycle())
+
+    assert lines.count("No quedan líneas por enviar.") == 1
+
+
+def test_reporter_tells_a_problem_only_once_while_it_lasts() -> None:
+    reporter, _, problems = make_reporter()
+    failure: list[Data] = [
+        DataError(key=SERIAL_PORT_KEY, value="x", error_type="SerialException")
+    ]
+
+    reporter.on_data(failure)
+    reporter.on_data(failure)
+
+    assert len(problems) == 1
+
+
+def test_reporter_measures_the_seconds_between_messages_when_they_are_not_fixed() -> (
+    None
+):
+    ticks = iter([100.0, 130.0, 160.0])
+    reporter = cli.ConsoleReporter(
+        names=STATION_FIELDS,
+        meter=TrafficMeter(sent_bytes=1, request_count=1),
+        clock=lambda: next(ticks),
+        write=lambda text: None,
+    )
+    report = SendReport(
+        entry="1", fields={"field2": "1"}, status_code=200, scheme="https"
+    )
+
+    for _ in range(3):
+        reporter.on_report(report)
+
+    assert reporter.seconds_between_messages == 30
+
+
+def test_serial_pipeline_posts_only_when_a_line_arrived(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakePort:
+        in_waiting = 0
+        waiting = b""
+
+        def read(self, size: int) -> bytes:
+            taken, self.waiting = self.waiting, b""
+            self.in_waiting = 0
+            return taken
+
+        def close(self) -> None:
+            pass
+
+    port = FakePort()
+    monkeypatch.setattr(serial_port.serial, "Serial", lambda *a, **k: port)
+    server = FakeThingSpeak()
+    reporter, lines, _ = make_reporter()
+    pipeline = cli.build_serial_pipeline(
+        channel_id=7,
+        api_key="K",
+        port="COM3",
+        fields={2: "temperatura"},
+        reporter=reporter,
+        transport=httpx.MockTransport(server),
+    )
+
+    asyncio.run(pipeline.run_cycle())
+    port.waiting = b'{"temperatura":19}\n{"temperatura":23}\n'
+    port.in_waiting = len(port.waiting)
+    asyncio.run(pipeline.run_cycle())
+
+    assert [form["field2"] for form in server.forms] == ["23.0"]
+    assert lines[0].startswith("Entrada 1 subida: temperatura=23")
+
+
+def test_station_fields_default_to_the_fields_of_the_station() -> None:
+    assert cli.station_fields(None) == STATION_FIELDS
+
+
+def test_station_fields_use_the_ones_asked() -> None:
+    assert cli.station_fields([(1, "luz"), (2, "ruido")]) == {1: "luz", 2: "ruido"}
+
+
+def test_field_mapping_parses_number_and_variable() -> None:
+    assert cli.field_mapping("2=temperatura") == (2, "temperatura")
+
+
+def test_field_mapping_refuses_text_without_a_number() -> None:
+    with pytest.raises(argparse.ArgumentTypeError):
+        cli.field_mapping("temperatura")
 
 
 def test_missing_key_is_refused(
@@ -123,14 +308,47 @@ def test_main_runs_until_ctrl_c(
 
     monkeypatch.setenv(cli.API_KEY_ENV, "ENVKEY")
     monkeypatch.setattr(cli, "build_file_pipeline", fake_build)
+    monkeypatch.setattr(cli, "tell_file_verification", lambda *args: None)
 
     status = cli.main(["fichero", "--canal", "7", "--fichero", str(path)])
 
     assert status == 0
-    assert built == {
-        "channel_id": 7,
-        "api_key": "ENVKEY",
-        "file_path": path,
-        "interval_s": 20.0,
-    }
+    assert built["channel_id"] == 7
+    assert built["api_key"] == "ENVKEY"
+    assert built["file_path"] == path
+    assert built["interval_s"] == 20.0
+    assert built["fields"] == STATION_FIELDS
     assert capsys.readouterr().out.endswith("Parado.\n")
+
+
+def test_usb_with_a_port_that_cannot_be_opened_fails_with_a_message(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "port_can_be_opened", lambda port: False)
+
+    status = cli.main(["usb", "--canal", "7", "--clave", "K", "--puerto", "COM9"])
+
+    assert status == 1
+    assert "No puedo abrir el puerto COM9" in capsys.readouterr().err
+
+
+def test_file_command_tells_that_the_file_is_fine(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "datos.json"
+    path.write_text('[\n{"temperatura":20,"presion":1,"humedad":2,"bateria":3},\n]\n')
+
+    cli.tell_file_verification(path, STATION_FIELDS)
+
+    assert "El fichero está bien: 1 líneas con datos." in capsys.readouterr().out
+
+
+def test_file_command_warns_about_a_broken_line_on_the_error_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "datos.json"
+    path.write_text("[\n{temperatura:20}\n]\n")
+
+    cli.tell_file_verification(path, {2: "temperatura"})
+
+    assert "Aviso: La línea 2" in capsys.readouterr().err

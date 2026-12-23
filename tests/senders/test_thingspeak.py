@@ -13,6 +13,7 @@ from microbit_projects_tools.models.data import (
     DataString,
 )
 from microbit_projects_tools.senders.thingspeak import (
+    SendReport,
     ThingSpeakError,
     ThingSpeakSender,
     ThingSpeakSenderConfig,
@@ -195,3 +196,37 @@ def test_on_entry_is_called_after_a_stored_update() -> None:
     asyncio.run(sender.send([DataFloat(key="pressure", value=1013.2)]))
 
     assert entries == [("42", {"field2": "1013.2"})]
+
+
+def test_send_calls_on_report_with_the_status_and_the_scheme() -> None:
+    reports: list[SendReport] = []
+    server = FakeThingSpeak()
+    sender = ThingSpeakSender(
+        ThingSpeakSenderConfig.model_validate(
+            {"channel_id": 1, "fields": FIELDS, "api_key": "WRITEKEY"}
+        ),
+        transport=httpx.MockTransport(server),
+        on_report=reports.append,
+    )
+
+    asyncio.run(sender.send(cycle()))
+
+    assert [
+        (report.entry, report.status_code, report.scheme) for report in reports
+    ] == [("42", 200, "https")]
+
+
+def test_send_does_not_call_on_report_when_thingspeak_stores_nothing() -> None:
+    reports: list[SendReport] = []
+    sender = ThingSpeakSender(
+        ThingSpeakSenderConfig.model_validate(
+            {"channel_id": 1, "fields": FIELDS, "api_key": "WRITEKEY"}
+        ),
+        transport=httpx.MockTransport(FakeThingSpeak(body="0")),
+        on_report=reports.append,
+    )
+
+    with pytest.raises(ThingSpeakError):
+        asyncio.run(sender.send(cycle()))
+
+    assert reports == []

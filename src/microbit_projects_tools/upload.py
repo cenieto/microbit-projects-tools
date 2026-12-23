@@ -13,6 +13,7 @@ children of about 11 who follow the instructions of microbit-projects.
 
 import re
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import httpx
@@ -22,19 +23,28 @@ from microbit_projects_tools.models.data import Data
 from microbit_projects_tools.pipeline import DataPipeline, DataPipelineConfig
 from microbit_projects_tools.readers.abcs import ReaderAbstractConfig
 from microbit_projects_tools.readers.makecode_file import (
+    JSON_LIST_LINES,
     MakeCodeFileReaderConfig,
     MakeCodeMeasurement,
+    extract_object,
+    to_number,
 )
 from microbit_projects_tools.readers.sequence import SequenceReaderConfig
+from microbit_projects_tools.readers.serial_port import SerialPortReaderConfig
 from microbit_projects_tools.readers.timestamp import TimestampReaderConfig
 from microbit_projects_tools.senders.abcs import SenderAbstract, SenderAbstractConfig
 from microbit_projects_tools.senders.thingspeak import (
+    SendReport,
     ThingSpeakSender,
     ThingSpeakSenderConfig,
 )
+from microbit_projects_tools.traffic import TrafficMeter
 
 UPLOAD_TIME = "(hora de subida)"
 """Variable name that stands for the time of the upload, in UTC (ISO 8601)."""
+
+USB_READ_INTERVAL_S = 1.0
+"""How often the USB mode looks at the port; an update is posted only if a line came."""
 
 DEFAULT_INTERVAL_S = 20.0
 MINIMUM_INTERVAL_S = 15.0
@@ -75,6 +85,25 @@ def check_api_key(api_key: str) -> str:
     if any(character.isspace() for character in key):
         raise UploadSettingsError("La clave de escritura no puede tener espacios.")
     return key
+
+
+def check_channel_id(text: str | int) -> int:
+    """
+    Returns the number of the ThingSpeak channel.
+
+    Raises:
+        UploadSettingsError: If it is empty or not a whole number above 0.
+    """
+    try:
+        channel_id = int(str(text).strip())
+    except ValueError:
+        raise UploadSettingsError(
+            "El número del canal (Channel ID) tiene que ser un número, por ejemplo "
+            "1234567."
+        ) from None
+    if channel_id <= 0:
+        raise UploadSettingsError("El número del canal (Channel ID) no es válido.")
+    return channel_id
 
 
 def check_interval(text: str | float) -> float:
@@ -173,13 +202,16 @@ def build_upload_pipeline(
     transport: httpx.AsyncBaseTransport | None = None,
     on_entry: Callable[[str, dict[str, str]], None] | None = None,
     on_data: Callable[[list[Data]], None] | None = None,
+    on_report: Callable[[SendReport], None] | None = None,
+    meter: TrafficMeter | None = None,
 ) -> DataPipeline:
     """
     Builds the pipeline that uploads the lines of a data file to ThingSpeak.
 
     Each cycle reads the time and the next line of the file; an update is posted only
     if the line had one of the mapped variables, so nothing is posted once the file is
-    used up. If the file grows, the new lines are uploaded too.
+    used up. If the file grows, the new lines are uploaded too. The file is not
+    modified.
 
     Args:
         api_key: The write API key of the channel.
@@ -192,22 +224,119 @@ def build_upload_pipeline(
         on_entry: Called after each stored update with its entry number and fields.
         on_data: Called with the data of each cycle, uploaded or not; an empty list
             (or only the time) means that the file has no new line.
+        on_report: Called after each stored update with the answer of ThingSpeak.
+        meter: Counts the bytes of the updates, handshake included.
 
     Raises:
         UploadSettingsError: If the fields are wrong.
     """
     checked = check_fields(fields)
     variables = [name for name in checked.values() if name != UPLOAD_TIME]
+    source = MakeCodeFileReaderConfig(
+        file_path=file_path,
+        measurements={name: MakeCodeMeasurement(key=name) for name in variables},
+    )
+    return assemble_pipeline(
+        source=source,
+        api_key=api_key,
+        checked_fields=checked,
+        interval_s=interval_s,
+        channel_id=channel_id,
+        transport=transport,
+        on_entry=on_entry,
+        on_data=on_data,
+        on_report=on_report,
+        meter=meter,
+    )
+
+
+def build_usb_pipeline(
+    api_key: str,
+    port: str,
+    fields: Mapping[int, str],
+    channel_id: int | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+    on_entry: Callable[[str, dict[str, str]], None] | None = None,
+    on_data: Callable[[list[Data]], None] | None = None,
+    on_report: Callable[[SendReport], None] | None = None,
+    meter: TrafficMeter | None = None,
+) -> DataPipeline:
+    """
+    Builds the pipeline that uploads what the micro:bit writes to its USB port.
+
+    Every USB_READ_INTERVAL_S the port is read: everything that arrived is taken, only
+    the last line is used, and an update is posted only if there was one.
+
+    Args:
+        api_key: The write API key of the channel.
+        port: The serial port of the micro:bit, e.g. COM3.
+        fields: Maps each ThingSpeak field number to a variable name of the lines, or
+            to UPLOAD_TIME; it is checked with check_fields.
+        channel_id: The ThingSpeak channel, only for the logs.
+        transport: HTTP transport for ThingSpeak; tests pass an httpx.MockTransport.
+        on_entry: Called after each stored update with its entry number and fields.
+        on_data: Called with the data of each cycle, uploaded or not.
+        on_report: Called after each stored update with the answer of ThingSpeak.
+        meter: Counts the bytes of the updates, handshake included.
+
+    Raises:
+        UploadSettingsError: If the fields or the port are wrong.
+    """
+    if not port.strip():
+        raise UploadSettingsError("Elige el puerto de la micro:bit, por ejemplo COM3.")
+    checked = check_fields(fields)
+    variables = [name for name in checked.values() if name != UPLOAD_TIME]
+    source = SerialPortReaderConfig(
+        port=port.strip(),
+        measurements={name: MakeCodeMeasurement(key=name) for name in variables},
+    )
+    return assemble_pipeline(
+        source=source,
+        api_key=api_key,
+        checked_fields=checked,
+        interval_s=USB_READ_INTERVAL_S,
+        channel_id=channel_id,
+        transport=transport,
+        on_entry=on_entry,
+        on_data=on_data,
+        on_report=on_report,
+        meter=meter,
+    )
+
+
+def assemble_pipeline(
+    source: ReaderAbstractConfig,
+    api_key: str,
+    checked_fields: dict[int, str],
+    interval_s: float,
+    channel_id: int | None,
+    transport: httpx.AsyncBaseTransport | None,
+    on_entry: Callable[[str, dict[str, str]], None] | None,
+    on_data: Callable[[list[Data]], None] | None,
+    on_report: Callable[[SendReport], None] | None,
+    meter: TrafficMeter | None,
+) -> DataPipeline:
+    """
+    Puts together the time, a source of measurements and the ThingSpeak sender.
+
+    Args:
+        source: The reader of the measurements: a file or a serial port.
+        api_key: The write API key of the channel.
+        checked_fields: The result of check_fields.
+        interval_s: Seconds between two cycles.
+        channel_id: The ThingSpeak channel, only for the logs.
+        transport: HTTP transport for ThingSpeak.
+        on_entry: Called after each stored update.
+        on_data: Called with the data of each cycle.
+        on_report: Called after each stored update with the answer of ThingSpeak.
+        meter: Counts the bytes of the updates.
+    """
+    variables = [name for name in checked_fields.values() if name != UPLOAD_TIME]
 
     readers: list[ReaderAbstractConfig] = []
-    if UPLOAD_TIME in checked.values():
+    if UPLOAD_TIME in checked_fields.values():
         readers.append(TimestampReaderConfig(key=UPLOAD_TIME))
-    readers.append(
-        MakeCodeFileReaderConfig(
-            file_path=file_path,
-            measurements={name: MakeCodeMeasurement(key=name) for name in variables},
-        )
-    )
+    readers.append(source)
     reader = build_reader(SequenceReaderConfig.model_validate({"readers": readers}))
 
     senders: list[SenderAbstract] = [
@@ -215,11 +344,13 @@ def build_upload_pipeline(
             ThingSpeakSenderConfig(
                 channel_id=channel_id,
                 api_key=check_api_key(api_key),
-                fields=checked,
+                fields=checked_fields,
                 required_any_of=variables,
             ),
             transport=transport,
             on_entry=on_entry,
+            on_report=on_report,
+            meter=meter,
         )
     ]
     if on_data is not None:
@@ -238,3 +369,82 @@ def is_end_of_file(data: list[Data]) -> bool:
     is no new line with a mapped variable.
     """
     return all(item.key == UPLOAD_TIME for item in data)
+
+
+@dataclass
+class FileVerification:
+    """
+    The result of checking the format of a data file.
+    """
+
+    line_count: int = 0
+    """Lines with a JSON object."""
+    problems: list[str] = field(default_factory=list)
+    """What is wrong, in Spanish, for the user; empty if the file is fine."""
+
+    @property
+    def is_valid(self) -> bool:
+        """
+        Tells whether the file has data and nothing wrong.
+        """
+        return self.line_count > 0 and not self.problems
+
+
+MAXIMUM_PROBLEMS_LISTED = 5
+
+
+def verify_data_file(path: Path, variables: list[str]) -> FileVerification:
+    """
+    Checks that a data file has the format the upload expects.
+
+    Every line must hold a JSON object (the brackets of a JSON list and the empty lines
+    are fine), the values of the variables must be numbers, and every variable must
+    appear in some line. The file is not modified.
+
+    Args:
+        path: The data file.
+        variables: The names of the variables that will be uploaded.
+
+    Returns:
+        How many lines have data and what is wrong. At most MAXIMUM_PROBLEMS_LISTED
+        problems are given.
+    """
+    result = FileVerification()
+    found: set[str] = set()
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as error:
+        result.problems.append(f"No puedo leer el fichero: {error.strerror or error}.")
+        return result
+
+    for line_number, line in enumerate(text.splitlines(), start=1):
+        if line.strip() in JSON_LIST_LINES:
+            continue
+        measurements = extract_object(line)
+        if measurements is None:
+            result.problems.append(
+                f"La línea {line_number} no tiene datos JSON. Mira si falta una "
+                "coma, una comilla o una llave."
+            )
+            continue
+        result.line_count += 1
+        for name in variables:
+            if name not in measurements:
+                continue
+            found.add(name)
+            try:
+                to_number(measurements[name])
+            except ValueError:
+                result.problems.append(
+                    f"En la línea {line_number}, el valor de {name} no es un número."
+                )
+
+    if result.line_count == 0 and not result.problems:
+        result.problems.append("El fichero no tiene ninguna línea con datos.")
+    has_lines_with_data = result.line_count > 0
+    for name in variables:
+        is_missing_everywhere = name not in found
+        if has_lines_with_data and is_missing_everywhere:
+            result.problems.append(f"Ninguna línea tiene la variable {name}.")
+    del result.problems[MAXIMUM_PROBLEMS_LISTED:]
+    return result

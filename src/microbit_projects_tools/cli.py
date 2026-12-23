@@ -2,27 +2,47 @@
 Command line of the weather station of microbit-projects.
 
     estacion-thingspeak fichero --canal 1234567 --clave CLAVE --fichero datos.txt
+    estacion-thingspeak usb --canal 1234567 --clave CLAVE --puerto COM3
 
-Reads the file downloaded from the MakeCode console and uploads one line to ThingSpeak
-every --intervalo seconds, until Ctrl+C. The messages are in Spanish: the users are
-children of about 11 who follow the instructions of microbit-projects.
+"fichero" reads the file with the measurements and uploads one line to ThingSpeak every
+--intervalo seconds. "usb" reads the lines that the micro:bit writes to its USB port,
+every second, and uploads the last one that arrived. Both tell how much data the
+messages use, handshake included. They run until Ctrl+C.
+
+The window (gui.py) runs these orders and shows what they write: normal messages to the
+standard output, problems to the standard error. The messages are in Spanish: the users
+are children of about 11 who follow the instructions of microbit-projects.
 """
 
 import argparse
 import asyncio
 import logging
 import os
-from collections.abc import Sequence
+import sys
+import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import httpx
+import serial
 
+from microbit_projects_tools import messages
+from microbit_projects_tools.models.data import Data
 from microbit_projects_tools.pipeline import DataPipeline
+from microbit_projects_tools.readers.serial_port import MICROBIT_BAUD_RATE
+from microbit_projects_tools.senders.thingspeak import SendReport
+from microbit_projects_tools.traffic import BYTES_PER_MEGABYTE, TrafficMeter
 from microbit_projects_tools.upload import (
     DEFAULT_INTERVAL_S,
     MINIMUM_INTERVAL_S,
     STATION_FIELDS,
+    UPLOAD_TIME,
+    UploadSettingsError,
     build_upload_pipeline,
+    build_usb_pipeline,
+    check_fields,
+    is_end_of_file,
+    verify_data_file,
 )
 
 PROGRAM_NAME = "estacion-thingspeak"
@@ -45,6 +65,43 @@ def interval(text: str) -> float:
     return value
 
 
+def field_mapping(text: str) -> tuple[int, str]:
+    """
+    Parses --campo, e.g. "2=temperatura", into the field number and the variable.
+    """
+    number_text, separator, name = text.partition("=")
+    if not separator or not number_text.strip().isdigit():
+        raise argparse.ArgumentTypeError(
+            f"tiene que ser NÚMERO=VARIABLE, por ejemplo 2=temperatura, no {text!r}"
+        )
+    return int(number_text), name.strip()
+
+
+def add_shared_arguments(command: argparse.ArgumentParser) -> None:
+    """
+    Adds the arguments that "fichero" and "usb" have in common.
+    """
+    command.add_argument(
+        "--canal",
+        type=int,
+        required=True,
+        help="número del canal de ThingSpeak (Channel ID)",
+    )
+    command.add_argument(
+        "--clave",
+        help="clave de escritura del canal (Write API Key); si no se pone, se usa la "
+        f"variable de entorno {API_KEY_ENV}",
+    )
+    command.add_argument(
+        "--campo",
+        type=field_mapping,
+        action="append",
+        metavar="NÚMERO=VARIABLE",
+        help="qué variable va en un campo, por ejemplo 2=temperatura; se puede poner "
+        "varias veces. Si no se pone ninguno, se usan los campos de la estación",
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     """
     Returns the parser of the command line.
@@ -57,22 +114,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     file_command = commands.add_parser(
         "fichero",
-        help="sube las líneas del fichero descargado de la consola de MakeCode",
-        description="Lee el fichero descargado de la consola de MakeCode y sube una "
-        "línea a ThingSpeak cada --intervalo segundos. Si el fichero crece, sube "
-        "también las líneas nuevas. Pulsa Ctrl+C para parar.",
+        help="sube las líneas de un fichero de datos",
+        description="Lee un fichero de datos y sube una línea a ThingSpeak cada "
+        "--intervalo segundos. El fichero no se modifica. Si crece, sube también las "
+        "líneas nuevas. Pulsa Ctrl+C para parar.",
     )
-    file_command.add_argument(
-        "--canal",
-        type=int,
-        required=True,
-        help="número del canal de ThingSpeak (Channel ID)",
-    )
-    file_command.add_argument(
-        "--clave",
-        help="clave de escritura del canal (Write API Key); si no se pone, se usa la "
-        f"variable de entorno {API_KEY_ENV}",
-    )
+    add_shared_arguments(file_command)
     file_command.add_argument(
         "--fichero",
         type=Path,
@@ -86,45 +133,242 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"segundos entre dos subidas (por defecto {DEFAULT_INTERVAL_S:g}, "
         f"mínimo {MINIMUM_INTERVAL_S:g})",
     )
+
+    usb_command = commands.add_parser(
+        "usb",
+        help="sube las medidas que la micro:bit escribe por el cable USB",
+        description="Mira el puerto de la micro:bit cada segundo, coge lo que ha "
+        "llegado y sube la última línea a ThingSpeak. Si no ha llegado nada, no sube "
+        "nada. Pulsa Ctrl+C para parar.",
+    )
+    add_shared_arguments(usb_command)
+    usb_command.add_argument(
+        "--puerto",
+        required=True,
+        help="puerto de la micro:bit, por ejemplo COM3",
+    )
     return parser
 
 
-def print_entry(entry: str, fields: dict[str, str]) -> None:
+class SpanishConsoleHandler(logging.Handler):
     """
-    Tells the user that ThingSpeak stored an update.
+    Logging handler that writes the problems to the standard error, in Spanish.
     """
-    print(f"Entrada {entry} subida", flush=True)
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.WARNING)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """
+        Writes what messages.describe_record says about the record, if anything.
+        """
+        text = messages.describe_record(record)
+        if text:
+            print(text, file=sys.stderr, flush=True)
+
+
+class ConsoleReporter:
+    """
+    Tells the user what the pipeline does: the messages uploaded, what they cost in
+    data and what could not be read.
+    """
+
+    def __init__(
+        self,
+        names: dict[int, str],
+        meter: TrafficMeter,
+        seconds_between_messages: float | None = None,
+        write: Callable[[str], None] | None = None,
+        write_problem: Callable[[str], None] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ):
+        """
+        Args:
+            names: Maps each field number to its variable name.
+            meter: Counts the bytes of the messages.
+            seconds_between_messages: If known (a file is sent at a fixed interval),
+                the seconds between two messages, to tell the use per day. If None, it
+                is measured from the time between messages.
+            write: Writes a normal line; the default is the standard output.
+            write_problem: Writes a problem; the default is the standard error.
+            clock: Seconds, to measure the time between messages.
+        """
+        self.names = names
+        self.meter = meter
+        self.fixed_seconds_between_messages = seconds_between_messages
+        self.write = write or (lambda text: print(text, flush=True))
+        self.write_problem = write_problem or (
+            lambda text: print(text, file=sys.stderr, flush=True)
+        )
+        self.clock = clock
+        self.report_times: list[float] = []
+        self.has_told_end_of_file = False
+        self.last_problems: list[str] = []
+
+    @property
+    def seconds_between_messages(self) -> float | None:
+        """
+        The seconds between two messages: the fixed ones, or the measured average.
+        """
+        if self.fixed_seconds_between_messages is not None:
+            return self.fixed_seconds_between_messages
+        if len(self.report_times) < 2:
+            return None
+        elapsed = self.report_times[-1] - self.report_times[0]
+        return elapsed / (len(self.report_times) - 1)
+
+    def on_report(self, report: SendReport) -> None:
+        """
+        Tells that ThingSpeak stored an update, and what it cost.
+        """
+        self.report_times.append(self.clock())
+        self.write(messages.describe_report(report, self.names, self.meter))
+        if self.seconds_between_messages:
+            daily = self.meter.estimate_daily_bytes(self.seconds_between_messages)
+            self.write(
+                "  Al día, a este ritmo: "
+                f"{messages.format_bytes(daily)} "
+                f"({messages.format_number(daily / BYTES_PER_MEGABYTE, 2)} MB)."
+            )
+
+    def on_data(self, data: list[Data]) -> None:
+        """
+        Tells what could not be read, and, when a file is used up, what it cost to
+        send it.
+        """
+        problems = messages.describe_data_errors(data)
+        for text in problems:
+            if text not in self.last_problems:
+                self.write_problem(text)
+        self.last_problems = problems
+
+    def on_end_of_file(self, data: list[Data]) -> None:
+        """
+        Tells, once, that a file has no lines left, with the use of data.
+        """
+        is_first_time = not self.has_told_end_of_file
+        if is_first_time and is_end_of_file(data):
+            self.has_told_end_of_file = True
+            self.write("No quedan líneas por enviar.")
+            self.print_summary()
+
+    def print_summary(self) -> None:
+        """
+        Tells how much data the messages used.
+        """
+        if self.meter.request_count == 0:
+            return
+        for line in messages.describe_traffic_summary(
+            self.meter, self.seconds_between_messages
+        ):
+            self.write(line)
+
+
+def station_fields(requested: list[tuple[int, str]] | None) -> dict[int, str]:
+    """
+    Returns the fields to upload: those asked with --campo, or the ones of the station.
+
+    Raises:
+        UploadSettingsError: If they are wrong.
+    """
+    fields = dict(requested) if requested else dict(STATION_FIELDS)
+    return check_fields(fields)
 
 
 def build_file_pipeline(
     channel_id: int,
     api_key: str,
     file_path: Path,
+    fields: dict[int, str],
+    reporter: ConsoleReporter,
     interval_s: float = DEFAULT_INTERVAL_S,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> DataPipeline:
     """
-    Builds the pipeline that uploads the lines of a MakeCode file to ThingSpeak.
-
-    The fields are those of the channel of microbit-projects (STATION_FIELDS); see
-    upload.build_upload_pipeline.
+    Builds the pipeline that uploads the lines of a data file to ThingSpeak.
 
     Args:
         channel_id: The ThingSpeak channel.
         api_key: The write API key of the channel.
-        file_path: The file downloaded from the MakeCode console.
+        file_path: The file with the measurements.
+        fields: Maps each field number to a variable name; see upload.check_fields.
+        reporter: Tells the user what happens.
         interval_s: Seconds between two uploads.
         transport: HTTP transport for ThingSpeak; tests pass an httpx.MockTransport.
     """
+
+    def on_data(data: list[Data]) -> None:
+        reporter.on_data(data)
+        reporter.on_end_of_file(data)
+
     return build_upload_pipeline(
         api_key=api_key,
         file_path=file_path,
-        fields=STATION_FIELDS,
+        fields=fields,
         interval_s=interval_s,
         channel_id=channel_id,
         transport=transport,
-        on_entry=print_entry,
+        on_report=reporter.on_report,
+        on_data=on_data,
+        meter=reporter.meter,
     )
+
+
+def build_serial_pipeline(
+    channel_id: int,
+    api_key: str,
+    port: str,
+    fields: dict[int, str],
+    reporter: ConsoleReporter,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> DataPipeline:
+    """
+    Builds the pipeline that uploads what the micro:bit writes to its USB port.
+
+    Args:
+        channel_id: The ThingSpeak channel.
+        api_key: The write API key of the channel.
+        port: The serial port of the micro:bit, e.g. COM3.
+        fields: Maps each field number to a variable name; see upload.check_fields.
+        reporter: Tells the user what happens.
+        transport: HTTP transport for ThingSpeak; tests pass an httpx.MockTransport.
+    """
+    return build_usb_pipeline(
+        api_key=api_key,
+        port=port,
+        fields=fields,
+        channel_id=channel_id,
+        transport=transport,
+        on_report=reporter.on_report,
+        on_data=reporter.on_data,
+        meter=reporter.meter,
+    )
+
+
+def port_can_be_opened(port: str) -> bool:
+    """
+    Tells whether the serial port can be opened, e.g. it is not in use by MakeCode.
+    """
+    try:
+        serial.Serial(port, MICROBIT_BAUD_RATE, timeout=0).close()
+    except (serial.SerialException, OSError):
+        return False
+    return True
+
+
+def tell_file_verification(file_path: Path, fields: dict[int, str]) -> None:
+    """
+    Checks the format of the file and tells the result.
+    """
+    variables = [name for name in fields.values() if name != UPLOAD_TIME]
+    verification = verify_data_file(file_path, variables)
+    if verification.is_valid:
+        print(
+            f"El fichero está bien: {verification.line_count} líneas con datos.",
+            flush=True,
+        )
+    for problem in verification.problems:
+        print(f"Aviso: {problem}", file=sys.stderr, flush=True)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -132,7 +376,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     Runs the command line until Ctrl+C.
 
     Returns:
-        The exit status: 0 after Ctrl+C. Wrong arguments exit with status 2.
+        The exit status: 0 after Ctrl+C, 1 if the port of the micro:bit cannot be
+        opened. Wrong arguments exit with status 2.
     """
     parser = build_parser()
     arguments = parser.parse_args(argv)
@@ -140,25 +385,64 @@ def main(argv: Sequence[str] | None = None) -> int:
     api_key = arguments.clave or os.environ.get(API_KEY_ENV)
     if not api_key:
         parser.error(f"falta la clave: usa --clave o la variable {API_KEY_ENV}")
-    if not arguments.fichero.is_file():
+    try:
+        fields = station_fields(arguments.campo)
+    except UploadSettingsError as error:
+        parser.error(str(error))
+
+    is_file_command = arguments.command == "fichero"
+    if is_file_command and not arguments.fichero.is_file():
         parser.error(f"no encuentro el fichero {arguments.fichero}")
 
-    logging.basicConfig(level=logging.WARNING, format="%(levelname)s: %(message)s")
-    pipeline = build_file_pipeline(
-        channel_id=arguments.canal,
-        api_key=api_key,
-        file_path=arguments.fichero,
-        interval_s=arguments.intervalo,
+    logging.basicConfig(level=logging.WARNING, handlers=[SpanishConsoleHandler()])
+    reporter = ConsoleReporter(
+        names=fields,
+        meter=TrafficMeter(),
+        seconds_between_messages=arguments.intervalo if is_file_command else None,
     )
-    print(
-        f"Subiendo {arguments.fichero} al canal {arguments.canal}, una línea cada "
-        f"{arguments.intervalo:g} segundos. Pulsa Ctrl+C para parar.",
-        flush=True,
-    )
+
+    if is_file_command:
+        tell_file_verification(arguments.fichero, fields)
+        pipeline = build_file_pipeline(
+            channel_id=arguments.canal,
+            api_key=api_key,
+            file_path=arguments.fichero,
+            fields=fields,
+            reporter=reporter,
+            interval_s=arguments.intervalo,
+        )
+        print(
+            f"Subiendo {arguments.fichero} al canal {arguments.canal}, una línea cada "
+            f"{arguments.intervalo:g} segundos. Pulsa Ctrl+C para parar.",
+            flush=True,
+        )
+    else:
+        if not port_can_be_opened(arguments.puerto):
+            print(
+                f"No puedo abrir el puerto {arguments.puerto}. Comprueba el cable y "
+                "el nombre del puerto, y cierra MakeCode en el navegador.",
+                file=sys.stderr,
+                flush=True,
+            )
+            return 1
+        pipeline = build_serial_pipeline(
+            channel_id=arguments.canal,
+            api_key=api_key,
+            port=arguments.puerto,
+            fields=fields,
+            reporter=reporter,
+        )
+        print(
+            f"Leyendo la micro:bit en {arguments.puerto} y subiendo al canal "
+            f"{arguments.canal} cada línea que llegue. Pulsa Ctrl+C para parar.",
+            flush=True,
+        )
+
     try:
         asyncio.run(pipeline.run())
     except KeyboardInterrupt:
-        print("Parado.")
+        print("Parado.", flush=True)
+        reporter.print_summary()
     return 0
 
 

@@ -12,7 +12,13 @@ import httpx
 
 from microbit_projects_tools.models.data import Data, DataError
 from microbit_projects_tools.readers.makecode_file import SKIPPED_LINE_MESSAGE
-from microbit_projects_tools.senders.thingspeak import ThingSpeakError
+from microbit_projects_tools.readers.serial_port import SERIAL_PORT_KEY
+from microbit_projects_tools.senders.thingspeak import SendReport, ThingSpeakError
+from microbit_projects_tools.traffic import (
+    BYTES_PER_KILOBYTE,
+    BYTES_PER_MEGABYTE,
+    TrafficMeter,
+)
 from microbit_projects_tools.upload import UPLOAD_TIME
 
 FILE_READER_KEY = "makecode_file"
@@ -68,6 +74,11 @@ def describe_data_errors(data: list[Data]) -> list[str]:
             continue
         if item.key == FILE_READER_KEY:
             messages.append(f"No puedo leer el fichero: {item.value}")
+        elif item.key == SERIAL_PORT_KEY:
+            messages.append(
+                "No puedo leer el puerto de la micro:bit. Comprueba el cable y cierra "
+                "MakeCode en el navegador, que puede estar usándolo."
+            )
         elif item.key != UPLOAD_TIME:
             messages.append(f"El valor de {item.key} no es un número: me lo salto.")
     return messages
@@ -101,3 +112,83 @@ def short_number(value: str) -> str:
         return f"{float(value):g}"
     except ValueError:
         return value
+
+
+def format_number(value: float, decimals: int) -> str:
+    """
+    Returns the number with a comma as the decimal separator, as in Spanish.
+    """
+    return f"{value:.{decimals}f}".replace(".", ",")
+
+
+def format_bytes(byte_count: float) -> str:
+    """
+    Returns a size in bytes, KB or MB, whichever is easiest to read.
+
+    1 KB are 1000 bytes and 1 MB are 1000000 bytes, as data plans count them.
+    """
+    if byte_count >= BYTES_PER_MEGABYTE:
+        return f"{format_number(byte_count / BYTES_PER_MEGABYTE, 3)} MB"
+    if byte_count >= BYTES_PER_KILOBYTE:
+        return f"{format_number(byte_count / BYTES_PER_KILOBYTE, 2)} KB"
+    return f"{byte_count:.0f} bytes"
+
+
+def describe_report(
+    report: SendReport, names: Mapping[int, str], meter: TrafficMeter | None = None
+) -> str:
+    """
+    Returns the message for an update stored by ThingSpeak: the values, the answer
+    of the server and, if a meter is given, what this message used and the totals.
+
+    Args:
+        report: What ThingSpeak answered.
+        names: Maps each field number to its variable name.
+        meter: Counts the bytes of the updates; this call takes the bytes used since
+            the last one.
+    """
+    text = describe_entry(report.entry, report.fields, names)
+    text += f" ({report.scheme.upper()} {report.status_code}"
+    if meter is not None:
+        used = meter.take_bytes_since_last_report()
+        text += (
+            f"; este mensaje ha gastado {format_bytes(used)}, "
+            f"media {format_bytes(meter.average_bytes_per_request)} por mensaje, "
+            f"total {format_bytes(meter.total_bytes)}"
+        )
+    return text + ")"
+
+
+def describe_traffic_summary(
+    meter: TrafficMeter, seconds_between_messages: float | None
+) -> list[str]:
+    """
+    Returns the lines that tell how much data the messages used.
+
+    Args:
+        meter: The bytes counted, handshake included.
+        seconds_between_messages: The seconds between two messages, to tell the use per
+            day; None if it is not known yet.
+    """
+    total_text = (
+        "Consumo total para enviarlos: "
+        f"{format_number(meter.total_bytes / BYTES_PER_MEGABYTE, 4)} MB "
+        f"({format_bytes(meter.total_bytes)})."
+    )
+    average_text = (
+        f"Consumo medio por mensaje: {format_bytes(meter.average_bytes_per_request)}."
+    )
+    lines = [f"Mensajes enviados: {meter.request_count}.", total_text, average_text]
+    if seconds_between_messages:
+        daily = meter.estimate_daily_bytes(seconds_between_messages)
+        lines.append(
+            f"Consumo al día, enviando un mensaje cada {seconds_between_messages:g} "
+            f"segundos: {format_number(daily / BYTES_PER_MEGABYTE, 2)} MB."
+        )
+    else:
+        lines.append("Consumo al día: aún no se puede calcular.")
+    lines.append(
+        "Cuenta lo que pasa por la conexión, con el saludo inicial de cada envío "
+        "(handshake)."
+    )
+    return lines

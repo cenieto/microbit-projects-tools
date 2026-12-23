@@ -6,7 +6,9 @@ import pytest
 from microbit_projects_tools import messages
 from microbit_projects_tools.models.data import Data, DataError, DataFloat
 from microbit_projects_tools.readers.makecode_file import SKIPPED_LINE_MESSAGE
-from microbit_projects_tools.senders.thingspeak import ThingSpeakError
+from microbit_projects_tools.readers.serial_port import SERIAL_PORT_KEY
+from microbit_projects_tools.senders.thingspeak import SendReport, ThingSpeakError
+from microbit_projects_tools.traffic import TrafficMeter
 from microbit_projects_tools.upload import UPLOAD_TIME
 
 
@@ -85,3 +87,65 @@ def test_describe_entry() -> None:
         messages.describe_entry("7", fields, names)
         == "Entrada 7 subida: temperatura=21, presion=1013.5"
     )
+
+
+def test_format_bytes_uses_kilobytes_with_a_decimal_comma() -> None:
+    assert messages.format_bytes(4900) == "4,90 KB"
+
+
+def test_format_bytes_uses_megabytes_from_a_million_bytes() -> None:
+    assert messages.format_bytes(2_500_000) == "2,500 MB"
+
+
+def test_format_bytes_uses_bytes_below_a_thousand() -> None:
+    assert messages.format_bytes(512) == "512 bytes"
+
+
+def test_describe_report_tells_the_values_and_the_answer_of_the_server() -> None:
+    report = SendReport(
+        entry="7", fields={"field2": "21.0"}, status_code=200, scheme="https"
+    )
+
+    text = messages.describe_report(report, {2: "temperatura"})
+
+    assert text == "Entrada 7 subida: temperatura=21 (HTTPS 200)"
+
+
+def test_describe_report_tells_what_the_message_used_and_the_totals() -> None:
+    report = SendReport(
+        entry="1", fields={"field2": "21.0"}, status_code=200, scheme="https"
+    )
+    meter = TrafficMeter(sent_bytes=2000, received_bytes=3000, request_count=1)
+
+    text = messages.describe_report(report, {2: "temperatura"}, meter)
+
+    assert "este mensaje ha gastado 5,00 KB" in text
+    assert "media 5,00 KB por mensaje" in text
+    assert "total 5,00 KB" in text
+
+
+def test_describe_traffic_summary_tells_total_average_and_daily_use() -> None:
+    meter = TrafficMeter(sent_bytes=4000, received_bytes=6000, request_count=2)
+
+    lines = messages.describe_traffic_summary(meter, seconds_between_messages=60)
+
+    assert lines[0] == "Mensajes enviados: 2."
+    assert "0,0100 MB" in lines[1]
+    assert lines[2] == "Consumo medio por mensaje: 5,00 KB."
+    assert "cada 60 segundos: 7,20 MB" in lines[3]
+
+
+def test_describe_traffic_summary_says_when_the_daily_use_is_not_known() -> None:
+    meter = TrafficMeter(sent_bytes=100, request_count=1)
+
+    lines = messages.describe_traffic_summary(meter, seconds_between_messages=None)
+
+    assert "Consumo al día: aún no se puede calcular." in lines
+
+
+def test_describe_data_errors_tells_that_the_port_cannot_be_read() -> None:
+    error = DataError(key=SERIAL_PORT_KEY, value="x", error_type="SerialException")
+
+    [text] = messages.describe_data_errors([error])
+
+    assert "cierra MakeCode" in text

@@ -126,20 +126,7 @@ class MakeCodeFileReader(ReaderAbstract[Data]):
         """
         Turns the values of a JSON object into Data, following config.measurements.
         """
-        data: list[Data] = []
-        for name, measurement in self.config.measurements.items():
-            if name not in measurements:
-                continue
-            value = measurements[name]
-            try:
-                number = to_number(value)
-            except ValueError as error:
-                data.append(DataError.from_exception(measurement.key, error))
-                continue
-            data.append(
-                DataFloat(key=measurement.key, value=number, unit=measurement.unit)
-            )
-        return data
+        return measurements_to_data(measurements, self.config.measurements)
 
     def _next_object(self) -> dict[str, Any] | None:
         """
@@ -175,6 +162,34 @@ class MakeCodeFileReader(ReaderAbstract[Data]):
                         line.strip(),
                     )
         return None
+
+
+def measurements_to_data(
+    measurements: dict[str, Any], names: dict[str, MakeCodeMeasurement]
+) -> list[Data]:
+    """
+    Turns the values of a JSON object into Data.
+
+    Args:
+        measurements: The JSON object of a line.
+        names: Maps each name of the object to the Data it becomes; other names are
+            ignored.
+
+    Returns:
+        One DataFloat per name found in the object, in the order of names; a value
+        that is not a number gives a DataError.
+    """
+    data: list[Data] = []
+    for name, measurement in names.items():
+        if name not in measurements:
+            continue
+        try:
+            number = to_number(measurements[name])
+        except ValueError as error:
+            data.append(DataError.from_exception(measurement.key, error))
+            continue
+        data.append(DataFloat(key=measurement.key, value=number, unit=measurement.unit))
+    return data
 
 
 def extract_object(line: str) -> dict[str, Any] | None:

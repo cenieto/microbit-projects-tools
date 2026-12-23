@@ -6,16 +6,20 @@ import httpx
 import pytest
 
 from microbit_projects_tools.models.data import Data, DataFloat, DataString
+from microbit_projects_tools.senders.thingspeak import SendReport
 from microbit_projects_tools.upload import (
     STATION_FIELDS,
     UPLOAD_TIME,
     UploadSettingsError,
     build_upload_pipeline,
+    build_usb_pipeline,
     check_api_key,
+    check_channel_id,
     check_fields,
     check_file,
     check_interval,
     is_end_of_file,
+    verify_data_file,
 )
 
 
@@ -140,3 +144,109 @@ def test_is_end_of_file() -> None:
     assert is_end_of_file([])
     assert is_end_of_file([time])
     assert not is_end_of_file([time, DataFloat(key="luz", value=1)])
+
+
+def write_lines(tmp_path: Path, text: str) -> Path:
+    """Writes a data file with the text and returns its path."""
+    path = tmp_path / "datos.json"
+    path.write_text(text)
+    return path
+
+
+def test_verify_data_file_accepts_a_json_list_of_objects(tmp_path: Path) -> None:
+    path = write_lines(
+        tmp_path,
+        '[\n{"temperatura":20,"humedad":50},\n{"temperatura":21,"humedad":51}\n]\n',
+    )
+
+    result = verify_data_file(path, ["temperatura", "humedad"])
+
+    assert result.is_valid
+    assert result.line_count == 2
+
+
+def test_verify_data_file_accepts_one_object_per_line(tmp_path: Path) -> None:
+    path = write_lines(tmp_path, '{"temperatura":20}\n{"temperatura":21}\n')
+
+    assert verify_data_file(path, ["temperatura"]).is_valid
+
+
+def test_verify_data_file_reports_the_line_that_is_not_json(tmp_path: Path) -> None:
+    path = write_lines(tmp_path, '{"temperatura":20}\n{temperatura:21}\n')
+
+    result = verify_data_file(path, ["temperatura"])
+
+    assert not result.is_valid
+    assert "línea 2" in result.problems[0]
+
+
+def test_verify_data_file_reports_a_value_that_is_not_a_number(
+    tmp_path: Path,
+) -> None:
+    path = write_lines(tmp_path, '{"temperatura":"mucha"}\n')
+
+    result = verify_data_file(path, ["temperatura"])
+
+    assert "no es un número" in result.problems[0]
+
+
+def test_verify_data_file_reports_a_variable_that_no_line_has(tmp_path: Path) -> None:
+    path = write_lines(tmp_path, '{"temperatura":20}\n')
+
+    result = verify_data_file(path, ["temperatura", "humedad"])
+
+    assert result.problems == ["Ninguna línea tiene la variable humedad."]
+
+
+def test_verify_data_file_reports_an_empty_file(tmp_path: Path) -> None:
+    result = verify_data_file(write_lines(tmp_path, ""), ["temperatura"])
+
+    assert not result.is_valid
+
+
+def test_verify_data_file_reports_a_file_that_cannot_be_read(tmp_path: Path) -> None:
+    result = verify_data_file(tmp_path / "no-existe.json", ["temperatura"])
+
+    assert "No puedo leer" in result.problems[0]
+
+
+def test_verify_data_file_does_not_modify_the_file(tmp_path: Path) -> None:
+    text = '[\n{"temperatura":20},\n]\n'
+    path = write_lines(tmp_path, text)
+
+    verify_data_file(path, ["temperatura"])
+
+    assert path.read_text() == text
+
+
+def test_check_channel_id_returns_the_number() -> None:
+    assert check_channel_id(" 1234567 ") == 1234567
+
+
+@pytest.mark.parametrize("text", ["", "abc", "0", "-3", "12.5"])
+def test_check_channel_id_refuses_what_is_not_a_channel_number(text: str) -> None:
+    with pytest.raises(UploadSettingsError):
+        check_channel_id(text)
+
+
+def test_build_usb_pipeline_refuses_an_empty_port() -> None:
+    with pytest.raises(UploadSettingsError, match="puerto"):
+        build_usb_pipeline(api_key="K", port=" ", fields=STATION_FIELDS)
+
+
+def test_file_pipeline_counts_the_bytes_with_the_meter_and_reports_the_status(
+    tmp_path: Path,
+) -> None:
+    path = write_lines(tmp_path, '{"temperatura":20}\n')
+    reports: list[SendReport] = []
+    pipeline = build_upload_pipeline(
+        api_key="K",
+        file_path=path,
+        fields={2: "temperatura"},
+        transport=httpx.MockTransport(FakeThingSpeak()),
+        on_report=reports.append,
+    )
+
+    asyncio.run(pipeline.run_cycle())
+
+    assert [(report.entry, report.status_code) for report in reports] == [("1", 200)]

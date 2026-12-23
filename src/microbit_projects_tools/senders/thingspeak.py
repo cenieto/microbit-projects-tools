@@ -1,6 +1,7 @@
 import logging
 import os
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
 import httpx
@@ -8,10 +9,27 @@ from pydantic import Field, SecretStr, field_validator
 
 from microbit_projects_tools.models.data import Data, DataError
 from microbit_projects_tools.senders.abcs import SenderAbstract, SenderAbstractConfig
+from microbit_projects_tools.traffic import CountingTransport, TrafficMeter
 
 log = logging.getLogger(__name__)
 
 FieldNumber = Annotated[int, Field(ge=1, le=8)]
+
+
+@dataclass(frozen=True)
+class SendReport:
+    """
+    What ThingSpeak answered to an update that it stored.
+    """
+
+    entry: str
+    """The entry number ThingSpeak gave the update."""
+    fields: dict[str, str]
+    """The fields sent, e.g. {"field2": "21.0"}."""
+    status_code: int
+    """The HTTP status of the answer."""
+    scheme: str
+    """"https" or "http", from the URL of the update."""
 
 
 class ThingSpeakError(Exception):
@@ -84,6 +102,8 @@ class ThingSpeakSender(SenderAbstract):
         config: ThingSpeakSenderConfig,
         transport: httpx.AsyncBaseTransport | None = None,
         on_entry: Callable[[str, dict[str, str]], None] | None = None,
+        on_report: Callable[[SendReport], None] | None = None,
+        meter: TrafficMeter | None = None,
     ):
         """
         Initializes the ThingSpeakSender with the given configuration.
@@ -94,6 +114,10 @@ class ThingSpeakSender(SenderAbstract):
                 network. Tests pass an httpx.MockTransport.
             on_entry: Called after each stored update with the entry number ThingSpeak
                 gave it and the fields sent, e.g. to tell the user.
+            on_report: Called after each stored update with the answer of ThingSpeak,
+                including the HTTP status.
+            meter: If given, and no transport is, the bytes of the requests are
+                counted in it, TLS handshake included.
 
         Raises:
             ValueError: If there is no write API key.
@@ -101,7 +125,10 @@ class ThingSpeakSender(SenderAbstract):
         super().__init__(config)
         self.config: ThingSpeakSenderConfig = config
         self.transport = transport
+        if transport is None and meter is not None:
+            self.transport = CountingTransport(meter)
         self.on_entry = on_entry
+        self.on_report = on_report
         self._api_key = self._resolve_api_key()
         self._field_by_key = {key: number for number, key in config.fields.items()}
 
@@ -157,6 +184,8 @@ class ThingSpeakSender(SenderAbstract):
             log.debug("Channel %s: none of the required data", self.config.channel_id)
             return
 
+        # A new client per update: each one opens its own connection, as the micro:bit
+        # with a modem will, so the handshake is part of the cost of every message.
         async with httpx.AsyncClient(
             transport=self.transport, timeout=self.config.timeout_s
         ) as client:
@@ -174,6 +203,15 @@ class ThingSpeakSender(SenderAbstract):
         log.info("Channel %s: entry %s %s", self.config.channel_id, entry, fields)
         if self.on_entry is not None:
             self.on_entry(entry, fields)
+        if self.on_report is not None:
+            self.on_report(
+                SendReport(
+                    entry=entry,
+                    fields=fields,
+                    status_code=response.status_code,
+                    scheme=response.url.scheme,
+                )
+            )
 
     def _has_required_data(self, data: list[Data]) -> bool:
         """

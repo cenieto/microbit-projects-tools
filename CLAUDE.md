@@ -1,7 +1,7 @@
 # microbit-projects-tools
 
 Programas de ordenador que acompañan a las instrucciones de
-[microbit-projects](https://github.com/cenieto/microbit-projects) (la estación meteorológica). Hoy hay uno: `estacion-thingspeak`, que sube a ThingSpeak las medidas de un fichero de datos, una línea por intervalo.
+[microbit-projects](https://github.com/cenieto/microbit-projects) (la estación meteorológica). Hoy hay uno: `estacion-thingspeak`, que sube a ThingSpeak las medidas de un fichero de datos (una línea por intervalo) o las que la micro:bit escribe por USB, y mide el consumo de datos.
 
 ## Quién lo usa
 
@@ -31,22 +31,20 @@ Antes de dar un cambio por bueno: pytest, ruff y mypy sin errores.
 Una tubería (`pipeline.DataPipeline`) que, una vez por intervalo, pide datos a un *reader*, los pasa por *transformers* y los da a cada *sender*. Cada pieza tiene una clase de configuración de pydantic (`...Config`) registrada en `builder.py` y en las uniones discriminadas de `readers/sequence.py` y `settings.py`; una pieza nueva va en los tres sitios.
 
 - `upload.py`: monta la tubería de subida a partir del mapeo *field → nombre de variable* y valida lo que escribe el usuario. La usan la ventana y la línea de órdenes. `UPLOAD_TIME = "(hora de subida)"` es el nombre especial del momento del envío.
-- `gui.py`: la ventana de tkinter (`estacion-thingspeak.exe`). La tubería corre en un hilo con su propio bucle de asyncio y habla con la ventana solo por una `queue.Queue`. No tiene pruebas automáticas: la lógica que se pueda probar va en `upload.py` o `messages.py`, que no importan tkinter.
+- `gui.py`: la ventana de tkinter (`estacion-thingspeak.exe`), con las pestañas *Fichero* y *USB*. **No sube nada: ejecuta la línea de órdenes** con `cli_runner.py` (otro proceso) y enseña lo que escribe por salida estándar (normal) y de errores (en rojo). La clave va por la variable de entorno, no por los argumentos. No tiene pruebas automáticas: la lógica que se pueda probar va en `upload.py`, `messages.py` o `cli_runner.py`, que no importan tkinter.
+- `traffic.py`: `CountingTransport` cuenta los bytes en el socket TCP, por debajo de TLS, así que incluye el *handshake*; cada envío abre su conexión. `ThingSpeakSender` lo usa si se le da un `TrafficMeter`. Usa atributos privados de `httpcore` (`AnyIOStream._stream`): si se sube `httpx`, `tests/test_traffic.py` lo avisa.
+- `readers/serial_port.py`: lee el puerto de la micro:bit; en cada llamada vacía el búfer y se queda con la última línea completa.
 - `messages.py`: traduce errores y logs a mensajes para la ventana.
-- `cli.py`: línea de órdenes (`estacion-thingspeak fichero ...`), que no va dentro del `.exe`.
+- `cli.py`: línea de órdenes (`estacion-thingspeak fichero ...` y `usb ...`). Va dentro del `.exe` de la ventana como `estacion-thingspeak-cli.exe`.
 - `readers/makecode_file.py`: lee un objeto JSON por línea (del primer `{` al último `}`), sigue el fichero si crece y acepta una lista JSON con un objeto por línea.
 - `main.py` + `settings.py` + `config.example.yaml`: la tubería montada desde YAML, para desarrollo.
 
 ## Windows y el `.exe`
 
 - El código tiene que funcionar en Windows: nada de módulos solo de Unix sin alternativa (ver el `fcntl` condicional en `readers/text_file.py`).
-- `windows/build.ps1` construye `dist/estacion-thingspeak.exe` con PyInstaller (un solo fichero, sin consola). Solo funciona en Windows.
-- En Linux no se puede construir. El workflow `.github/workflows/windows-exe.yaml` lo construye en cada push (artefacto `estacion-thingspeak`) y, con una etiqueta `v*`, lo adjunta a la release de esa etiqueta. Las instrucciones de microbit-projects enlazan a las releases para descargarlo.
+- `windows/build.ps1` construye con PyInstaller `dist/estacion-thingspeak-cli.exe` (con consola) y `dist/estacion-thingspeak.exe` (la ventana, sin consola, con el anterior dentro). Solo funciona en Windows.
+- En Linux no se puede construir. El workflow `.github/workflows/windows-exe.yaml` se dispara **al publicar una release**: guarda los programas como artefacto (`estacion-thingspeak`) y los adjunta a la release. Las instrucciones de microbit-projects enlazan a las releases para descargarlo.
 
 ## Límites de ThingSpeak
 
 La cuenta gratuita admite una subida cada 15 s y tira las más rápidas sin avisar: `MINIMUM_INTERVAL_S = 15`, 20 por defecto. Una respuesta `0` significa que no guardó la entrada (`ThingSpeakError`), normalmente por una clave mal puesta.
-
-## Pendiente
-
-La etapa 2 de microbit-projects describe `estacion-thingspeak.exe usb --clave ... --puerto COM3`: leer la micro:bit por el puerto serie y subir cada línea al llegar. No existe todavía, y el `.exe` ya no tiene modo terminal, así que tendrá que ser una opción de la ventana (por ejemplo, elegir puerto en vez de fichero).

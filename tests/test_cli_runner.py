@@ -1,0 +1,135 @@
+"""Tests of the runner that the window uses to run the command line."""
+
+import queue
+import sys
+from pathlib import Path
+
+import pytest
+
+from microbit_projects_tools import cli_runner
+from microbit_projects_tools.cli_runner import CliRun, Line
+
+
+def test_file_arguments_build_the_order_fichero() -> None:
+    arguments = cli_runner.file_arguments(
+        channel_id=7,
+        fields={3: "presion", 2: "temperatura"},
+        file_path=Path("datos.json"),
+        interval_s=20.0,
+    )
+
+    assert arguments == [
+        "fichero",
+        "--canal",
+        "7",
+        "--campo",
+        "2=temperatura",
+        "--campo",
+        "3=presion",
+        "--fichero",
+        "datos.json",
+        "--intervalo",
+        "20",
+    ]
+
+
+def test_usb_arguments_build_the_order_usb() -> None:
+    arguments = cli_runner.usb_arguments(
+        channel_id=7, fields={2: "temperatura"}, port="COM3"
+    )
+
+    assert arguments == [
+        "usb",
+        "--canal",
+        "7",
+        "--campo",
+        "2=temperatura",
+        "--puerto",
+        "COM3",
+    ]
+
+
+def test_cli_program_runs_this_python_when_not_packaged() -> None:
+    assert cli_runner.cli_program() == [
+        sys.executable,
+        "-m",
+        "microbit_projects_tools.cli",
+    ]
+
+
+def test_cli_program_runs_the_executable_inside_the_package_when_frozen(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+
+    assert cli_runner.cli_program() == [str(tmp_path / cli_runner.CLI_EXECUTABLE_NAME)]
+
+
+def collect_lines_until_stopped(lines: "queue.Queue[Line]") -> list[Line]:
+    """Waits for the "stopped" line and returns everything the order wrote."""
+    collected: list[Line] = []
+    while True:
+        line = lines.get(timeout=20)
+        collected.append(line)
+        if line[0] == "stopped":
+            return collected
+
+
+def test_run_passes_on_the_lines_of_the_order_and_its_exit_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    program = [
+        sys.executable,
+        "-c",
+        "import sys; print('hola'); print('mal', file=sys.stderr); sys.exit(3)",
+    ]
+    monkeypatch.setattr(cli_runner, "cli_program", lambda: program)
+    lines: queue.Queue[Line] = queue.Queue()
+
+    CliRun([], "K", lines).start()
+    collected = collect_lines_until_stopped(lines)
+
+    assert ("out", "hola") in collected
+    assert ("error", "mal") in collected
+    assert collected[-1] == ("stopped", 3)
+
+
+def test_run_gives_the_key_by_the_environment_not_by_the_arguments(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    program = [
+        sys.executable,
+        "-c",
+        "import os; print(os.environ['THINGSPEAK_API_KEY'])",
+    ]
+    monkeypatch.setattr(cli_runner, "cli_program", lambda: program)
+    lines: queue.Queue[Line] = queue.Queue()
+
+    run = CliRun([], "SECRETKEY", lines)
+    run.start()
+    collected = collect_lines_until_stopped(lines)
+
+    assert ("out", "SECRETKEY") in collected
+    assert "SECRETKEY" not in str(run.process.args)
+
+
+def test_stop_ends_an_order_that_never_finishes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    program = [
+        sys.executable,
+        "-c",
+        "import time; print('vivo', flush=True); time.sleep(60)",
+    ]
+    monkeypatch.setattr(cli_runner, "cli_program", lambda: program)
+    lines: queue.Queue[Line] = queue.Queue()
+    run = CliRun([], "K", lines)
+    run.start()
+    assert lines.get(timeout=20) == ("out", "vivo")
+
+    run.stop()
+    collected = collect_lines_until_stopped(lines)
+
+    assert collected[-1][0] == "stopped"
+    assert run.is_stopping

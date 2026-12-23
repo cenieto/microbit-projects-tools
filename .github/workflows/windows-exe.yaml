@@ -1,11 +1,12 @@
 name: estacion-thingspeak.exe
 
-# Builds the Windows program on every push; on a tag like v0.2.0 it is also attached to
-# the GitHub release of the tag, where the instructions of microbit-projects link to.
+# Builds the Windows programs when a release is published, keeps them as downloadable
+# artifacts of the run and attaches them to the release, where the instructions of
+# microbit-projects link to. It can also be run by hand from the Actions tab (the
+# programs are then only kept as artifacts).
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -27,13 +28,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: estacion-thingspeak
-          path: dist/estacion-thingspeak.exe
+          path: |
+            dist/estacion-thingspeak.exe
+            dist/estacion-thingspeak-cli.exe
+          if-no-files-found: error
       - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          gh release view $env:GITHUB_REF_NAME 2>$null
-          if ($LASTEXITCODE -ne 0) { gh release create $env:GITHUB_REF_NAME --generate-notes }
-          gh release upload $env:GITHUB_REF_NAME dist/estacion-thingspeak.exe --clobber
+          gh release upload "${{ github.event.release.tag_name }}" `
+            dist/estacion-thingspeak.exe dist/estacion-thingspeak-cli.exe --clobber

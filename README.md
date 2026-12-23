@@ -14,12 +14,17 @@ Sube a [ThingSpeak](https://thingspeak.com) las medidas de la estación meteorol
 
 En Windows, el programa es una ventana (`estacion-thingspeak.exe`, sin instalar nada) en la que se escribe:
 
-1. La **clave de escritura** del canal (*Write API Key*).
-2. Los **segundos entre envíos**: 20 por defecto, 15 como mínimo, que es lo que acepta ThingSpeak gratis.
-3. **Qué variable va en cada campo** (*Field 1* a *Field 8*): el nombre de la variable tal como sale en el fichero. `(hora de subida)` es el momento del envío, en UTC (ISO 8601). Por defecto, los campos del canal de la estación (tabla de abajo).
-4. El **fichero de datos**, que se elige con el ratón.
+1. El **número del canal** (*Channel ID*) y la **clave de escritura** (*Write API Key*).
+2. **Qué variable va en cada campo** (*Field 1* a *Field 8*): el nombre de la variable tal como sale en el fichero. `(hora de subida)` es el momento del envío, en UTC (ISO 8601). Por defecto, los campos del canal de la estación (tabla de abajo).
+3. De dónde vienen los datos, en una de las dos pestañas:
+    - **Fichero**: los **segundos entre envíos** (20 por defecto, 15 como mínimo, que es lo que acepta ThingSpeak gratis) y el **fichero de datos**, que se elige con el ratón. Al elegirlo, la ventana comprueba su formato y dice si está bien.
+    - **USB**: el **puerto** de la micro:bit (por ejemplo `COM3`). El programa mira el cable cada segundo, coge todo lo que ha llegado y sube solo la última línea. Si no ha llegado nada, no sube nada.
 
-Con **Empezar a enviar** sube una línea por intervalo (la primera, al momento) y escribe abajo `Entrada N subida` con los valores, o qué ha fallado. Cuando se acaba el fichero sigue esperando, por si crece, hasta que se pulsa **Parar**.
+**Empezar a enviar** arranca y **Parar** detiene. En el cuadro de mensajes de abajo salen el resultado de la comprobación del fichero y el de cada envío (`Entrada N subida: ... (HTTPS 200; este mensaje ha gastado ...)`), o qué ha fallado.
+
+La ventana no sube nada por sí misma: ejecuta la línea de órdenes (`estacion-thingspeak-cli.exe`, que lleva dentro) y enseña lo que escribe. Lo que hace la ventana es lo que hacen las órdenes `fichero` y `usb` de abajo.
+
+**El consumo de datos.** El programa cuenta los bytes que pasan por la conexión, con el saludo de cada envío (el *handshake* de HTTPS), porque eso es lo que cobra una tarifa de datos. Cada envío abre su propia conexión, como hará la micro:bit con el módem. Tras cada mensaje dice cuánto ha gastado, la media por mensaje y el total, y calcula el consumo al día a ese ritmo. Con un fichero, al acabar las líneas escribe además el resumen: mensajes enviados, consumo total en MB, consumo medio por mensaje y consumo al día. 1 KB son 1000 bytes y 1 MB son 1 000 000 de bytes. No se cuentan las cabeceras TCP/IP de cada paquete (unos 40 bytes), que añade el sistema operativo.
 
 Sirve un fichero con un objeto JSON por línea, como el que descarga la consola de MakeCode, y también un `.json` con una lista de objetos, uno por línea, como el de la etapa 0:
 
@@ -30,30 +35,37 @@ Sirve un fichero con un objeto JSON por línea, como el que descarga la consola 
 ]
 ```
 
-Para construir el `.exe` hace falta Windows con Python 3.12 o más nuevo, desde la raíz del repositorio:
+El fichero no se modifica: el programa lo recorre de arriba abajo, una línea por envío.
+
+### Construir el `.exe`
+
+Hace falta Windows con Python 3.12 o más nuevo, desde la raíz del repositorio:
 
 ```
 powershell -ExecutionPolicy Bypass -File windows\build.ps1
 ```
 
-Lo deja en `dist\estacion-thingspeak.exe`. El workflow [windows-exe.yaml](.github/workflows/windows-exe.yaml) lo construye en GitHub en cada *push* y, con una etiqueta `v*` (por ejemplo `v0.2.0`), lo adjunta a la *release* de esa etiqueta.
+Deja en `dist\` dos programas: `estacion-thingspeak-cli.exe` (la línea de órdenes) y `estacion-thingspeak.exe` (la ventana, que lleva la anterior dentro).
+
+El workflow [windows-exe.yaml](.github/workflows/windows-exe.yaml) los construye en GitHub **cuando se publica una *release***: los guarda como artefacto descargable de la ejecución (`estacion-thingspeak`) y los adjunta a la *release*, que es donde enlazan las instrucciones de microbit-projects. También se puede lanzar a mano desde la pestaña *Actions*.
 
 ### La línea de órdenes
 
-El fichero que se descarga de la consola de MakeCode también se sube así:
-
 ```
 estacion-thingspeak fichero --canal 1234567 --clave CLAVE --fichero datos.txt
+estacion-thingspeak usb --canal 1234567 --clave CLAVE --puerto COM3
 ```
 
 | Argumento | Para qué sirve |
 |---|---|
 | `--canal` | Número del canal de ThingSpeak (*Channel ID*) |
 | `--clave` | Clave de escritura (*Write API Key*). Si no se pone, se lee de la variable de entorno `THINGSPEAK_API_KEY` |
-| `--fichero` | Fichero descargado de la consola de MakeCode |
-| `--intervalo` | Segundos entre dos subidas: 20 por defecto, 15 como mínimo, que es lo que acepta ThingSpeak gratis |
+| `--campo` | Qué variable va en un campo, por ejemplo `--campo 2=temperatura`; se puede repetir. Si no se pone ninguno, se usan los campos de la estación |
+| `--fichero` | (`fichero`) Fichero de datos |
+| `--intervalo` | (`fichero`) Segundos entre dos subidas: 20 por defecto, 15 como mínimo |
+| `--puerto` | (`usb`) Puerto de la micro:bit |
 
-El programa sube una línea por intervalo y escribe `Entrada N subida` por cada una. No modifica el fichero. Cuando se acaba, espera: si el fichero crece, sube también las líneas nuevas. Se para con `Ctrl+C`.
+`fichero` sube una línea por intervalo. No modifica el fichero. Cuando se acaba, escribe el resumen del consumo de datos y espera: si el fichero crece, sube también las líneas nuevas. `usb` mira el puerto cada segundo y sube la última línea que ha llegado. Los dos se paran con `Ctrl+C`. Los mensajes normales salen por la salida estándar y los problemas por la de errores.
 
 Se ignoran las líneas sin objeto JSON y lo que haya alrededor del objeto, así que también vale una exportación CSV de la consola. Cada línea va a una entrada del canal:
 
@@ -70,12 +82,15 @@ Se ignoran las líneas sin objeto JSON y lo que haya alrededor del objeto, así 
 El programa es una tubería (`DataPipeline`) que, una vez por intervalo, pide los datos a un *reader*, los pasa por los *transformers* y se los da a cada *sender*:
 
 - `readers/makecode_file.py`: `MakeCodeFileReader` lee la siguiente línea del fichero y devuelve un `DataFloat` por medida.
+- `readers/serial_port.py`: `SerialPortReader` vacía el búfer del puerto de la micro:bit y se queda con la última línea.
 - `readers/timestamp.py`: la hora de la subida.
 - `senders/thingspeak.py`: `ThingSpeakSender` sube los datos al canal con su clave de escritura.
+- `traffic.py`: cuenta los bytes de la conexión, con el *handshake*, y calcula el consumo por mensaje y al día.
 - `upload.py`: monta la tubería de subida a partir del mapeo de campos a variables y comprueba lo que escribe el usuario. La usan la ventana y la línea de órdenes.
-- `gui.py`: la ventana (tkinter). La tubería corre en un hilo con su propio bucle de asyncio y le habla a la ventana por una cola.
+- `gui.py`: la ventana (tkinter), con las pestañas *Fichero* y *USB*. Ejecuta la línea de órdenes con `cli_runner.py` y enseña lo que escribe.
+- `cli_runner.py`: arranca la línea de órdenes en otro proceso y pasa a una cola cada línea que escribe.
 - `messages.py`: traduce lo que pasa (errores de red, líneas sin JSON...) a mensajes cortos para la ventana.
-- `cli.py`: la línea de órdenes, que monta la tubería y la ejecuta hasta `Ctrl+C`.
+- `cli.py`: la línea de órdenes (`fichero` y `usb`), que monta la tubería, cuenta el consumo y la ejecuta hasta `Ctrl+C`.
 
 La tubería también se puede montar desde un fichero YAML: copia [config.example.yaml](config.example.yaml) a `config.yaml` (git lo ignora) y ejecuta `python -m microbit_projects_tools.main`.
 
@@ -91,5 +106,6 @@ Hace falta Docker. Desde la raíz del repositorio:
 ./stack format         # ruff format
 ./stack mypy src tests # mypy
 ./stack run "estacion-thingspeak fichero --help"
+./stack run "estacion-thingspeak usb --help"
 ./stack down           # Elimina el contenedor
 ```
