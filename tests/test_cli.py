@@ -8,11 +8,12 @@ import pytest
 
 from microbit_projects_tools import cli
 from microbit_projects_tools.models.data import Data, DataError
+from microbit_projects_tools.ports import SerialPortInfo
 from microbit_projects_tools.readers import serial_port
 from microbit_projects_tools.readers.serial_port import SERIAL_PORT_KEY
 from microbit_projects_tools.senders.thingspeak import SendReport
 from microbit_projects_tools.traffic import TrafficMeter
-from microbit_projects_tools.upload import UPLOAD_TIME
+from microbit_projects_tools.upload import STATION_FIELDS, field_labels
 
 
 class FakeThingSpeak:
@@ -27,15 +28,6 @@ class FakeThingSpeak:
         return httpx.Response(200, text=str(len(self.forms)))
 
 
-STATION_FIELDS = {
-    1: UPLOAD_TIME,
-    2: "temperatura",
-    3: "presion",
-    4: "humedad",
-    5: "bateria",
-}
-
-
 def make_reporter(
     meter: TrafficMeter | None = None,
 ) -> tuple[cli.ConsoleReporter, list[str], list[str]]:
@@ -43,7 +35,7 @@ def make_reporter(
     lines: list[str] = []
     problems: list[str] = []
     reporter = cli.ConsoleReporter(
-        names=STATION_FIELDS,
+        names=field_labels(STATION_FIELDS),
         meter=meter or TrafficMeter(),
         seconds_between_messages=20,
         write=lines.append,
@@ -55,9 +47,9 @@ def make_reporter(
 def test_file_pipeline_posts_one_line_per_cycle(tmp_path: Path) -> None:
     path = tmp_path / "datos.txt"
     path.write_text(
-        '{"temperatura":21,"presion":1013,"humedad":50,"bateria":3.9}\n'
+        '{"field2":21,"field3":1013,"field4":50,"field5":3.9}\n'
         "basura\n"
-        '{"temperatura":22,"presion":1012,"humedad":51,"bateria":3.9}\n'
+        '{"field2":22,"field3":1012,"field4":51,"field5":3.9}\n'
     )
     server = FakeThingSpeak()
     reporter, _, _ = make_reporter()
@@ -90,13 +82,13 @@ def test_file_pipeline_tells_each_entry_with_the_answer_of_the_server(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "datos.txt"
-    path.write_text('{"temperatura":21}\n')
+    path.write_text('{"field2":21}\n')
     reporter, lines, _ = make_reporter()
     pipeline = cli.build_file_pipeline(
         channel_id=7,
         api_key="K",
         file_path=path,
-        fields={2: "temperatura"},
+        fields={2: "field2"},
         reporter=reporter,
         transport=httpx.MockTransport(FakeThingSpeak()),
     )
@@ -110,14 +102,14 @@ def test_file_pipeline_tells_the_use_of_data_when_the_file_is_used_up(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "datos.txt"
-    path.write_text('{"temperatura":21}\n')
+    path.write_text('{"field2":21}\n')
     meter = TrafficMeter(sent_bytes=2000, received_bytes=3000, request_count=1)
     reporter, lines, _ = make_reporter(meter)
     pipeline = cli.build_file_pipeline(
         channel_id=7,
         api_key="K",
         file_path=path,
-        fields={2: "temperatura"},
+        fields={2: "field2"},
         reporter=reporter,
         transport=httpx.MockTransport(FakeThingSpeak()),
     )
@@ -136,13 +128,13 @@ def test_the_use_of_data_is_told_only_once_when_the_file_stays_used_up(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "datos.txt"
-    path.write_text('{"temperatura":21}\n')
+    path.write_text('{"field2":21}\n')
     reporter, lines, _ = make_reporter()
     pipeline = cli.build_file_pipeline(
         channel_id=7,
         api_key="K",
         file_path=path,
-        fields={2: "temperatura"},
+        fields={2: "field2"},
         reporter=reporter,
         transport=httpx.MockTransport(FakeThingSpeak()),
     )
@@ -170,7 +162,7 @@ def test_reporter_measures_the_seconds_between_messages_when_they_are_not_fixed(
 ):
     ticks = iter([100.0, 130.0, 160.0])
     reporter = cli.ConsoleReporter(
-        names=STATION_FIELDS,
+        names=field_labels(STATION_FIELDS),
         meter=TrafficMeter(sent_bytes=1, request_count=1),
         clock=lambda: next(ticks),
         write=lambda text: None,
@@ -208,13 +200,13 @@ def test_serial_pipeline_posts_only_when_a_line_arrived(
         channel_id=7,
         api_key="K",
         port="COM3",
-        fields={2: "temperatura"},
+        fields={2: "field2"},
         reporter=reporter,
         transport=httpx.MockTransport(server),
     )
 
     asyncio.run(pipeline.run_cycle())
-    port.waiting = b'{"temperatura":19}\n{"temperatura":23}\n'
+    port.waiting = b'{"field2":19}\n{"field2":23}\n'
     port.in_waiting = len(port.waiting)
     asyncio.run(pipeline.run_cycle())
 
@@ -231,12 +223,12 @@ def test_station_fields_use_the_ones_asked() -> None:
 
 
 def test_field_mapping_parses_number_and_variable() -> None:
-    assert cli.field_mapping("2=temperatura") == (2, "temperatura")
+    assert cli.field_mapping("2=field2") == (2, "field2")
 
 
 def test_field_mapping_refuses_text_without_a_number() -> None:
     with pytest.raises(argparse.ArgumentTypeError):
-        cli.field_mapping("temperatura")
+        cli.field_mapping("field2")
 
 
 def test_missing_key_is_refused(
@@ -336,7 +328,7 @@ def test_file_command_tells_that_the_file_is_fine(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "datos.json"
-    path.write_text('[\n{"temperatura":20,"presion":1,"humedad":2,"bateria":3},\n]\n')
+    path.write_text('[\n{"field2":20,"field3":1,"field4":2,"field5":3},\n]\n')
 
     cli.tell_file_verification(path, STATION_FIELDS)
 
@@ -349,6 +341,54 @@ def test_file_command_warns_about_a_broken_line_on_the_error_output(
     path = tmp_path / "datos.json"
     path.write_text("[\n{temperatura:20}\n]\n")
 
-    cli.tell_file_verification(path, {2: "temperatura"})
+    cli.tell_file_verification(path, {2: "field2"})
 
     assert "Aviso: La línea 2" in capsys.readouterr().err
+
+
+def make_port(
+    device: str, vendor_id: int | None, product_id: int | None
+) -> SerialPortInfo:
+    """A serial port with the given USB identifiers."""
+    return SerialPortInfo(
+        device=device,
+        description="Puerto serie",
+        vendor_id=vendor_id,
+        product_id=product_id,
+    )
+
+
+def test_puertos_tells_which_port_is_the_microbit(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ports = [make_port("COM1", None, None), make_port("COM3", 0x0D28, 0x0204)]
+    monkeypatch.setattr(cli, "list_serial_ports", lambda: ports)
+
+    status = cli.main(["puertos"])
+
+    output = capsys.readouterr().out
+    assert status == 0
+    assert "COM3 (micro:bit)" in output
+    assert "La micro:bit está en COM3." in output
+
+
+def test_puertos_says_so_when_no_port_is_a_microbit(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "list_serial_ports", lambda: [make_port("COM1", 1, 2)])
+
+    status = cli.main(["puertos"])
+
+    assert status == 1
+    assert "Ninguno de esos puertos parece una micro:bit" in capsys.readouterr().out
+
+
+def test_puertos_says_so_when_there_are_no_ports(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "list_serial_ports", list)
+
+    status = cli.main(["puertos"])
+
+    assert status == 1
+    assert "No veo ningún puerto USB" in capsys.readouterr().out

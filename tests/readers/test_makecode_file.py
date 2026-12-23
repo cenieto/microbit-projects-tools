@@ -12,7 +12,7 @@ from microbit_projects_tools.readers.makecode_file import (
     extract_object,
 )
 
-LINE = '{"temperatura":21,"presion":1013,"humedad":50,"bateria":3.9}'
+LINE = '{"field2":21,"field3":1013,"field4":50,"field5":3.9}'
 
 
 def make_reader(path: Path, **config: object) -> MakeCodeFileReader:
@@ -46,7 +46,7 @@ def test_returns_one_data_float_per_measurement(tmp_path: Path) -> None:
 
 def test_returns_one_line_per_call_without_changing_the_file(tmp_path: Path) -> None:
     path = tmp_path / "datos.txt"
-    content = '{"temperatura":21}\n{"temperatura":22}\n'
+    content = '{"field2":21}\n{"field2":22}\n'
     path.write_text(content)
     reader = make_reader(path)
 
@@ -58,39 +58,39 @@ def test_returns_one_line_per_call_without_changing_the_file(tmp_path: Path) -> 
 
 def test_follows_a_growing_file(tmp_path: Path) -> None:
     path = tmp_path / "datos.txt"
-    path.write_text('{"temperatura":21}\n')
+    path.write_text('{"field2":21}\n')
     reader = make_reader(path)
     read(reader)
 
     assert read(reader) == []
     with path.open("a") as file:
-        file.write('{"temperatura":22}\n')
+        file.write('{"field2":22}\n')
 
     assert values(read(reader)) == [("temperature", 22.0, "C")]
 
 
 def test_file_that_got_shorter_is_read_again(tmp_path: Path) -> None:
     path = tmp_path / "datos.txt"
-    path.write_text('{"temperatura":21}\n{"temperatura":22}\n')
+    path.write_text('{"field2":21}\n{"field2":22}\n')
     reader = make_reader(path)
     read(reader)
     read(reader)
 
-    path.write_text('{"temperatura":5}\n')
+    path.write_text('{"field2":5}\n')
 
     assert values(read(reader)) == [("temperature", 5.0, "C")]
 
 
 def test_lines_without_object_are_skipped(tmp_path: Path) -> None:
     path = tmp_path / "datos.txt"
-    path.write_text('\nhola\n{"temperatura": roto}\n{"temperatura":21}\n')
+    path.write_text('\nhola\n{"field2": roto}\n{"field2":21}\n')
 
     assert values(read(make_reader(path))) == [("temperature", 21.0, "C")]
 
 
 def test_crlf_and_last_line_without_newline(tmp_path: Path) -> None:
     path = tmp_path / "datos.txt"
-    path.write_bytes(b'{"temperatura":21}\r\n{"temperatura":22}')
+    path.write_bytes(b'{"field2":21}\r\n{"field2":22}')
     reader = make_reader(path)
 
     assert values(read(reader)) == [("temperature", 21.0, "C")]
@@ -100,7 +100,7 @@ def test_crlf_and_last_line_without_newline(tmp_path: Path) -> None:
 
 def test_unfinished_last_line_is_read_when_complete(tmp_path: Path) -> None:
     path = tmp_path / "datos.txt"
-    path.write_text('{"temperatura":2')
+    path.write_text('{"field2":2')
     reader = make_reader(path)
 
     assert read(reader) == []
@@ -112,7 +112,7 @@ def test_unfinished_last_line_is_read_when_complete(tmp_path: Path) -> None:
 
 def test_value_that_is_not_a_number_gives_data_error(tmp_path: Path) -> None:
     path = tmp_path / "datos.txt"
-    path.write_text('{"temperatura":"calor","presion":"1013.5","humedad":true}\n')
+    path.write_text('{"field2":"calor","field3":"1013.5","field4":true}\n')
 
     temperature, pressure, humidity = read(make_reader(path))
 
@@ -125,7 +125,7 @@ def test_value_that_is_not_a_number_gives_data_error(tmp_path: Path) -> None:
 
 def test_unknown_names_are_ignored_and_missing_ones_left_out(tmp_path: Path) -> None:
     path = tmp_path / "datos.txt"
-    path.write_text('{"viento":3,"humedad":40}\n')
+    path.write_text('{"viento":3,"field4":40}\n')
 
     assert values(read(make_reader(path))) == [("humidity_relative", 40.0, "%")]
 
@@ -150,14 +150,12 @@ def test_missing_file_raises(tmp_path: Path) -> None:
     [
         pytest.param(
             LINE,
-            {"temperatura": 21, "presion": 1013, "humedad": 50, "bateria": 3.9},
+            {"field2": 21, "field3": 1013, "field4": 50, "field5": 3.9},
             id="clean",
         ),
-        pytest.param(
-            "12.3 " + '{"temperatura":21}', {"temperatura": 21}, id="text before"
-        ),
-        pytest.param('"{""temperatura"":21}"', {"temperatura": 21}, id="csv quotes"),
-        pytest.param("\ufeff" + '{"temperatura":21}', {"temperatura": 21}, id="bom"),
+        pytest.param("12.3 " + '{"field2":21}', {"field2": 21}, id="text before"),
+        pytest.param('"{""field2"":21}"', {"field2": 21}, id="csv quotes"),
+        pytest.param("\ufeff" + '{"field2":21}', {"field2": 21}, id="bom"),
         pytest.param("T=21,P=1013", None, id="old format"),
         pytest.param("[1, 2]", None, id="not an object"),
         pytest.param("}{", None, id="braces reversed"),

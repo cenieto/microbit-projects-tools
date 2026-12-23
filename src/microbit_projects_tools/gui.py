@@ -1,9 +1,8 @@
 """
 Window of the weather station of microbit-projects: estacion-thingspeak.exe on Windows.
 
-The user writes the channel number, the write API key and the seconds between uploads,
-maps each field of the ThingSpeak channel to a variable and chooses where the data
-comes from, in one of two tabs: "Fichero" (a data file, picked with the mouse) or "USB"
+The user writes the channel number, the write API key and the seconds between uploads
+and chooses where the data comes from, in one of two tabs: "Fichero" (a data file, picked with the mouse) or "USB"
 (the port of the micro:bit). "Empezar a enviar" starts the upload and "Parar" stops it;
 the log at the bottom tells how it goes.
 
@@ -23,33 +22,32 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
-import serial.tools.list_ports
-
 from microbit_projects_tools.cli_runner import (
     CliRun,
     Line,
     file_arguments,
     usb_arguments,
 )
+from microbit_projects_tools.ports import (
+    device_name_of,
+    find_microbit_ports,
+    list_serial_ports,
+)
 from microbit_projects_tools.upload import (
     DEFAULT_INTERVAL_S,
-    FIELD_NUMBERS,
     MINIMUM_INTERVAL_S,
     STATION_FIELDS,
+    STATION_LABELS,
     UPLOAD_TIME,
     UploadSettingsError,
     check_api_key,
     check_channel_id,
-    check_fields,
     check_file,
     check_interval,
     verify_data_file,
 )
 
 TITLE = "Estación meteorológica → ThingSpeak"
-SUGGESTED_NAMES = ["", UPLOAD_TIME, "temperatura", "presion", "humedad", "bateria"]
-"""Offered in the list of each field; any other variable name can be written."""
-
 FILE_TYPES = [
     ("Ficheros de datos", "*.json *.txt *.csv"),
     ("Todos los ficheros", "*.*"),
@@ -82,10 +80,6 @@ class App:
         self.interval = tk.StringVar(value=f"{DEFAULT_INTERVAL_S:g}")
         self.file_path = tk.StringVar()
         self.port = tk.StringVar()
-        self.field_names = {
-            number: tk.StringVar(value=STATION_FIELDS.get(number, ""))
-            for number in FIELD_NUMBERS
-        }
         self.inputs: list[ttk.Entry | ttk.Checkbutton | ttk.Button | ttk.Combobox] = []
 
         self._build()
@@ -119,25 +113,22 @@ class App:
         self.inputs += [channel_entry, self.key_entry, show]
 
         fields_box = ttk.LabelFrame(
-            frame, text="2. Qué variable va en cada campo del canal", padding=8
+            frame, text="2. Qué guarda cada campo del canal", padding=8
         )
         fields_box.grid(row=1, column=0, sticky="ew", pady=(0, 8))
-        fields_box.columnconfigure(1, weight=1)
         ttk.Label(
             fields_box,
-            text="Escribe el nombre de la variable, como en el fichero. Deja vacíos "
-            f"los campos que no uses. {UPLOAD_TIME} es el momento del envío.",
-            wraplength=700,
-        ).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
-        for number, name in self.field_names.items():
-            ttk.Label(fields_box, text=f"Field {number}").grid(
-                row=number, column=0, sticky="w", padx=(0, 8), pady=1
-            )
-            combobox = ttk.Combobox(
-                fields_box, textvariable=name, values=SUGGESTED_NAMES
-            )
-            combobox.grid(row=number, column=1, sticky="ew", pady=1)
-            self.inputs.append(combobox)
+            text="La línea de la micro:bit lleva en cada medida el nombre de su campo "
+            "(field2, field3...). El programa lo sube al campo con ese número.",
+            wraplength=560,
+        ).grid(row=0, column=0, sticky="w", pady=(0, 4))
+        meaning = ["Field 1: hora de subida (la pone el programa)"]
+        meaning += [
+            f"Field {number}: {label}" for number, label in STATION_LABELS.items()
+        ]
+        ttk.Label(fields_box, text="    ".join(meaning), wraplength=560).grid(
+            row=1, column=0, sticky="w"
+        )
 
         self.tabs = ttk.Notebook(frame)
         self.tabs.grid(row=2, column=0, sticky="ew", pady=(0, 8))
@@ -209,7 +200,9 @@ class App:
         )
         self.port_box = ttk.Combobox(tab, textvariable=self.port)
         self.port_box.grid(row=0, column=1, sticky="ew")
-        search = ttk.Button(tab, text="Buscar puertos", command=self._refresh_ports)
+        search = ttk.Button(
+            tab, text="Buscar puertos", command=lambda: self._refresh_ports(True)
+        )
         search.grid(row=0, column=2, padx=(8, 0))
         ttk.Label(
             tab,
@@ -222,11 +215,29 @@ class App:
     def _toggle_key(self) -> None:
         self.key_entry.configure(show="" if self.show_key.get() else "•")
 
-    def _refresh_ports(self) -> None:
-        names = [port.device for port in serial.tools.list_ports.comports()]
-        self.port_box.configure(values=names)
-        if names and not self.port.get():
-            self.port.set(names[0])
+    def _refresh_ports(self, announce: bool = False) -> None:
+        """
+        Looks for the serial ports and, if exactly one is a micro:bit, picks it.
+
+        Args:
+            announce: Whether to tell the result in the log; not done when the window
+                opens.
+        """
+        ports = list_serial_ports()
+        microbits = find_microbit_ports(ports)
+        self.port_box.configure(values=[port.label for port in ports])
+        if len(microbits) == 1:
+            self.port.set(microbits[0].label)
+            if announce:
+                self.write(f"La micro:bit está en {microbits[0].device}.", "ok")
+        elif announce and microbits:
+            self.write("Hay varias micro:bit enchufadas. Elige la tuya.", "error")
+        elif announce:
+            self.write(
+                "No veo la micro:bit. Comprueba que está enchufada con un cable de "
+                "datos y vuelve a pulsar Buscar puertos.",
+                "error",
+            )
 
     def _choose_file(self) -> None:
         current = Path(self.file_path.get()) if self.file_path.get() else None
@@ -244,11 +255,7 @@ class App:
         """
         Checks the format of the chosen file and tells the result in the log.
         """
-        try:
-            fields = check_fields(self._field_values())
-        except UploadSettingsError:
-            fields = dict(STATION_FIELDS)
-        variables = [name for name in fields.values() if name != UPLOAD_TIME]
+        variables = [name for name in STATION_FIELDS.values() if name != UPLOAD_TIME]
         verification = verify_data_file(Path(self.file_path.get()), variables)
         if verification.is_valid:
             self.write(
@@ -257,9 +264,6 @@ class App:
             )
         for problem in verification.problems:
             self.write(f"Aviso: {problem}", "error")
-
-    def _field_values(self) -> dict[int, str]:
-        return {number: name.get() for number, name in self.field_names.items()}
 
     def _clear_log(self) -> None:
         self.log.configure(state="normal")
@@ -286,18 +290,17 @@ class App:
         try:
             channel_id = check_channel_id(self.channel_id.get())
             api_key = check_api_key(self.api_key.get())
-            fields = check_fields(self._field_values())
             if self.tabs.index("current") == FILE_TAB:
                 file_path = check_file(self.file_path.get())
                 interval_s = check_interval(self.interval.get())
-                arguments = file_arguments(channel_id, fields, file_path, interval_s)
+                arguments = file_arguments(channel_id, file_path, interval_s)
             else:
-                port = self.port.get().strip()
+                port = device_name_of(self.port.get())
                 if not port:
                     raise UploadSettingsError(
                         "Elige el puerto de la micro:bit, por ejemplo COM3."
                     )
-                arguments = usb_arguments(channel_id, fields, port)
+                arguments = usb_arguments(channel_id, port)
         except UploadSettingsError as error:
             messagebox.showerror("Falta algo", str(error), parent=self.root)
             return

@@ -4,21 +4,23 @@ Programas de ordenador que acompañan a los [proyectos con micro:bit](https://gi
 
 ## `estacion-thingspeak`
 
-Sube a [ThingSpeak](https://thingspeak.com) las medidas de la estación meteorológica. En la etapa 1, la micro:bit del simulador de MakeCode escribe por el puerto serie una línea JSON cada 20 segundos:
+Sube a [ThingSpeak](https://thingspeak.com) las medidas de la estación meteorológica. La micro:bit escribe por el puerto serie una línea JSON cada 20 segundos. **El formato es el mismo en todas las etapas**: la clave de cada medida es el nombre del campo de ThingSpeak al que va.
 
 ```json
-{"temperatura":21,"presion":1013,"humedad":50,"bateria":3.9}
+{"field2":21,"field3":1013,"field4":50,"field5":3.9}
 ```
+
+El Field 1 (la hora de subida) lo pone el programa.
 
 ### La ventana: `estacion-thingspeak.exe`
 
 En Windows, el programa es una ventana (`estacion-thingspeak.exe`, sin instalar nada) en la que se escribe:
 
 1. El **número del canal** (*Channel ID*) y la **clave de escritura** (*Write API Key*).
-2. **Qué variable va en cada campo** (*Field 1* a *Field 8*): el nombre de la variable tal como sale en el fichero. `(hora de subida)` es el momento del envío, en UTC (ISO 8601). Por defecto, los campos del canal de la estación (tabla de abajo).
+2. Qué guarda cada campo: la ventana lo explica y no hay que cambiar nada. `field2` va al Field 2, `field3` al 3, y así; el Field 1 es la hora del envío, en UTC (ISO 8601).
 3. De dónde vienen los datos, en una de las dos pestañas:
     - **Fichero**: los **segundos entre envíos** (20 por defecto, 15 como mínimo, que es lo que acepta ThingSpeak gratis) y el **fichero de datos**, que se elige con el ratón. Al elegirlo, la ventana comprueba su formato y dice si está bien.
-    - **USB**: el **puerto** de la micro:bit (por ejemplo `COM3`). El programa mira el cable cada segundo, coge todo lo que ha llegado y sube solo la última línea. Si no ha llegado nada, no sube nada.
+    - **USB**: el **puerto** de la micro:bit (por ejemplo `COM3`). **Buscar puertos** lo detecta solo: reconoce la micro:bit por sus identificadores USB (0D28:0204) y la deja elegida. El programa mira el cable cada segundo, coge todo lo que ha llegado y sube solo la última línea. Si no ha llegado nada, no sube nada.
 
 **Empezar a enviar** arranca y **Parar** detiene. En el cuadro de mensajes de abajo salen el resultado de la comprobación del fichero y el de cada envío (`Entrada N subida: ... (HTTPS 200; este mensaje ha gastado ...)`), o qué ha fallado.
 
@@ -30,8 +32,8 @@ Sirve un fichero con un objeto JSON por línea, como el que descarga la consola 
 
 ```json
 [
-{"temperatura":20,"presion":1013,"humedad":50,"bateria":3.9},
-{"temperatura":21,"presion":1012,"humedad":52,"bateria":3.9}
+{"field2":20,"field3":1013,"field4":50,"field5":3.9},
+{"field2":21,"field3":1012,"field4":52,"field5":3.9}
 ]
 ```
 
@@ -54,13 +56,16 @@ El workflow [windows-exe.yaml](.github/workflows/windows-exe.yaml) los construye
 ```
 estacion-thingspeak fichero --canal 1234567 --clave CLAVE --fichero datos.txt
 estacion-thingspeak usb --canal 1234567 --clave CLAVE --puerto COM3
+estacion-thingspeak puertos
 ```
+
+`puertos` escribe los puertos USB del ordenador y dice cuál es la micro:bit, para darlo a `--puerto`.
 
 | Argumento | Para qué sirve |
 |---|---|
 | `--canal` | Número del canal de ThingSpeak (*Channel ID*) |
 | `--clave` | Clave de escritura (*Write API Key*). Si no se pone, se lee de la variable de entorno `THINGSPEAK_API_KEY` |
-| `--campo` | Qué variable va en un campo, por ejemplo `--campo 2=temperatura`; se puede repetir. Si no se pone ninguno, se usan los campos de la estación |
+| `--campo` | Qué clave de la línea va en un campo, por ejemplo `--campo 2=luz`; se puede repetir. Si no se pone ninguno, cada campo lee la clave con su número (`field2` va al Field 2) y el Field 1 es la hora |
 | `--fichero` | (`fichero`) Fichero de datos |
 | `--intervalo` | (`fichero`) Segundos entre dos subidas: 20 por defecto, 15 como mínimo |
 | `--puerto` | (`usb`) Puerto de la micro:bit |
@@ -69,19 +74,20 @@ estacion-thingspeak usb --canal 1234567 --clave CLAVE --puerto COM3
 
 Se ignoran las líneas sin objeto JSON y lo que haya alrededor del objeto, así que también vale una exportación CSV de la consola. Cada línea va a una entrada del canal:
 
-| Campo | Dato |
-|---|---|
-| Field 1 | Hora de la subida, en UTC (ISO 8601) |
-| Field 2 | `temperatura` |
-| Field 3 | `presion` |
-| Field 4 | `humedad` |
-| Field 5 | `bateria` |
+| Campo | Clave de la línea | Dato |
+|---|---|---|
+| Field 1 | (la pone el programa) | Hora de la subida, en UTC (ISO 8601) |
+| Field 2 | `field2` | Temperatura |
+| Field 3 | `field3` | Presión |
+| Field 4 | `field4` | Humedad |
+| Field 5 | `field5` | Batería |
 
 ## Cómo está hecho
 
 El programa es una tubería (`DataPipeline`) que, una vez por intervalo, pide los datos a un *reader*, los pasa por los *transformers* y se los da a cada *sender*:
 
 - `readers/makecode_file.py`: `MakeCodeFileReader` lee la siguiente línea del fichero y devuelve un `DataFloat` por medida.
+- `ports.py`: busca el puerto de la micro:bit por sus identificadores USB.
 - `readers/serial_port.py`: `SerialPortReader` vacía el búfer del puerto de la micro:bit y se queda con la última línea.
 - `readers/timestamp.py`: la hora de la subida.
 - `senders/thingspeak.py`: `ThingSpeakSender` sube los datos al canal con su clave de escritura.

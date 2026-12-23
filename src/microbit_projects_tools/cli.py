@@ -3,10 +3,12 @@ Command line of the weather station of microbit-projects.
 
     estacion-thingspeak fichero --canal 1234567 --clave CLAVE --fichero datos.txt
     estacion-thingspeak usb --canal 1234567 --clave CLAVE --puerto COM3
+    estacion-thingspeak puertos
 
 "fichero" reads the file with the measurements and uploads one line to ThingSpeak every
 --intervalo seconds. "usb" reads the lines that the micro:bit writes to its USB port,
-every second, and uploads the last one that arrived. Both tell how much data the
+every second, and uploads the last one that arrived. "puertos" lists the serial ports
+and says which one is the micro:bit. Both tell how much data the
 messages use, handshake included. They run until Ctrl+C.
 
 The window (gui.py) runs these orders and shows what they write: normal messages to the
@@ -29,6 +31,7 @@ import serial
 from microbit_projects_tools import messages
 from microbit_projects_tools.models.data import Data
 from microbit_projects_tools.pipeline import DataPipeline
+from microbit_projects_tools.ports import find_microbit_ports, list_serial_ports
 from microbit_projects_tools.readers.serial_port import MICROBIT_BAUD_RATE
 from microbit_projects_tools.senders.thingspeak import SendReport
 from microbit_projects_tools.traffic import BYTES_PER_MEGABYTE, TrafficMeter
@@ -41,6 +44,7 @@ from microbit_projects_tools.upload import (
     build_upload_pipeline,
     build_usb_pipeline,
     check_fields,
+    field_labels,
     is_end_of_file,
     verify_data_file,
 )
@@ -67,12 +71,12 @@ def interval(text: str) -> float:
 
 def field_mapping(text: str) -> tuple[int, str]:
     """
-    Parses --campo, e.g. "2=temperatura", into the field number and the variable.
+    Parses --campo, e.g. "2=field2", into the field number and the variable.
     """
     number_text, separator, name = text.partition("=")
     if not separator or not number_text.strip().isdigit():
         raise argparse.ArgumentTypeError(
-            f"tiene que ser NÚMERO=VARIABLE, por ejemplo 2=temperatura, no {text!r}"
+            f"tiene que ser NÚMERO=VARIABLE, por ejemplo 2=field2, no {text!r}"
         )
     return int(number_text), name.strip()
 
@@ -97,8 +101,9 @@ def add_shared_arguments(command: argparse.ArgumentParser) -> None:
         type=field_mapping,
         action="append",
         metavar="NÚMERO=VARIABLE",
-        help="qué variable va en un campo, por ejemplo 2=temperatura; se puede poner "
-        "varias veces. Si no se pone ninguno, se usan los campos de la estación",
+        help="qué clave de la línea va en un campo, por ejemplo 2=field2; se puede "
+        "poner varias veces. Si no se pone ninguno, cada campo lee la clave con su "
+        "número (field2 va al Field 2) y el Field 1 es la hora",
     )
 
 
@@ -146,6 +151,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--puerto",
         required=True,
         help="puerto de la micro:bit, por ejemplo COM3",
+    )
+
+    commands.add_parser(
+        "puertos",
+        help="busca el puerto USB en el que está la micro:bit",
+        description="Escribe los puertos USB del ordenador y dice cuál es la micro:bit. "
+        "Ese es el nombre (por ejemplo COM3) que hay que dar a la orden usb.",
     )
     return parser
 
@@ -371,6 +383,38 @@ def tell_file_verification(file_path: Path, fields: dict[int, str]) -> None:
         print(f"Aviso: {problem}", file=sys.stderr, flush=True)
 
 
+def tell_serial_ports() -> int:
+    """
+    Writes the serial ports of the computer and which one is the micro:bit.
+
+    Returns:
+        The exit status: 0 if exactly one micro:bit was found, 1 if not.
+    """
+    ports = list_serial_ports()
+    microbits = find_microbit_ports(ports)
+    if not ports:
+        print(
+            "No veo ningún puerto USB. Enchufa la micro:bit con un cable de datos.",
+            flush=True,
+        )
+        return 1
+    for port in ports:
+        print(port.label, flush=True)
+    if len(microbits) == 1:
+        print(f"La micro:bit está en {microbits[0].device}.", flush=True)
+    elif microbits:
+        print(
+            "Hay varias micro:bit enchufadas. Desenchufa las que no uses.", flush=True
+        )
+    else:
+        print(
+            "Ninguno de esos puertos parece una micro:bit. Prueba con otro cable: "
+            "tiene que ser de datos, no solo de carga.",
+            flush=True,
+        )
+    return 0 if len(microbits) == 1 else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """
     Runs the command line until Ctrl+C.
@@ -381,6 +425,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     """
     parser = build_parser()
     arguments = parser.parse_args(argv)
+    if arguments.command == "puertos":
+        return tell_serial_ports()
 
     api_key = arguments.clave or os.environ.get(API_KEY_ENV)
     if not api_key:
@@ -396,7 +442,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     logging.basicConfig(level=logging.WARNING, handlers=[SpanishConsoleHandler()])
     reporter = ConsoleReporter(
-        names=fields,
+        names=field_labels(fields),
         meter=TrafficMeter(),
         seconds_between_messages=arguments.intervalo if is_file_command else None,
     )

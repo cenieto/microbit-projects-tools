@@ -30,9 +30,11 @@ Antes de dar un cambio por bueno: pytest, ruff y mypy sin errores.
 
 Una tubería (`pipeline.DataPipeline`) que, una vez por intervalo, pide datos a un *reader*, los pasa por *transformers* y los da a cada *sender*. Cada pieza tiene una clase de configuración de pydantic (`...Config`) registrada en `builder.py` y en las uniones discriminadas de `readers/sequence.py` y `settings.py`; una pieza nueva va en los tres sitios.
 
+- **Formato de la línea**: la clave de cada medida es `fieldN`, el número del campo de ThingSpeak (`STATION_FIELDS`), igual en todas las etapas; el Field 1 es la hora, que pone el programa. `STATION_LABELS` da los nombres (temperatura...) solo para los mensajes.
 - `upload.py`: monta la tubería de subida a partir del mapeo *field → nombre de variable* y valida lo que escribe el usuario. La usan la ventana y la línea de órdenes. `UPLOAD_TIME = "(hora de subida)"` es el nombre especial del momento del envío.
 - `gui.py`: la ventana de tkinter (`estacion-thingspeak.exe`), con las pestañas *Fichero* y *USB*. **No sube nada: ejecuta la línea de órdenes** con `cli_runner.py` (otro proceso) y enseña lo que escribe por salida estándar (normal) y de errores (en rojo). La clave va por la variable de entorno, no por los argumentos. No tiene pruebas automáticas: la lógica que se pueda probar va en `upload.py`, `messages.py` o `cli_runner.py`, que no importan tkinter.
 - `traffic.py`: `CountingTransport` cuenta los bytes en el socket TCP, por debajo de TLS, así que incluye el *handshake*; cada envío abre su conexión. `ThingSpeakSender` lo usa si se le da un `TrafficMeter`. Usa atributos privados de `httpcore` (`AnyIOStream._stream`): si se sube `httpx`, `tests/test_traffic.py` lo avisa.
+- `ports.py`: busca el puerto de la micro:bit (identificadores USB 0D28:0204) para la pestaña USB y la orden `puertos`.
 - `readers/serial_port.py`: lee el puerto de la micro:bit; en cada llamada vacía el búfer y se queda con la última línea completa.
 - `messages.py`: traduce errores y logs a mensajes para la ventana.
 - `cli.py`: línea de órdenes (`estacion-thingspeak fichero ...` y `usb ...`). Va dentro del `.exe` de la ventana como `estacion-thingspeak-cli.exe`.

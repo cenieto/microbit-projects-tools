@@ -40,18 +40,22 @@ def cli_program() -> list[str]:
     return [sys.executable, "-m", "microbit_projects_tools.cli"]
 
 
-def field_arguments(fields: Mapping[int, str]) -> list[str]:
+def field_arguments(fields: Mapping[int, str] | None) -> list[str]:
     """
-    Returns the --campo arguments for the mapping of fields to variables.
+    Returns the --campo arguments for the mapping of fields to keys of the line; none if
+    there is no mapping, so that the command line uses the fields of the station.
     """
     arguments: list[str] = []
-    for number, name in sorted(fields.items()):
+    for number, name in sorted((fields or {}).items()):
         arguments += ["--campo", f"{number}={name}"]
     return arguments
 
 
 def file_arguments(
-    channel_id: int, fields: Mapping[int, str], file_path: Path, interval_s: float
+    channel_id: int,
+    file_path: Path,
+    interval_s: float,
+    fields: Mapping[int, str] | None = None,
 ) -> list[str]:
     """
     Returns the arguments of the order "fichero".
@@ -68,7 +72,9 @@ def file_arguments(
     ]
 
 
-def usb_arguments(channel_id: int, fields: Mapping[int, str], port: str) -> list[str]:
+def usb_arguments(
+    channel_id: int, port: str, fields: Mapping[int, str] | None = None
+) -> list[str]:
     """
     Returns the arguments of the order "usb".
     """

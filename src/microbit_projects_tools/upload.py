@@ -4,10 +4,12 @@ Uploads the lines of a data file to ThingSpeak, one line per interval.
 Both the command line (cli.py) and the window (gui.py) build their pipeline here. The
 file has one JSON object per line, as the micro:bit of microbit-projects writes them:
 
-    {"temperatura":21,"presion":1013,"humedad":50,"bateria":3.9}
+    {"field2":21,"field3":1013,"field4":50,"field5":3.9}
 
-Each ThingSpeak field is mapped to the name of a variable of the object, or to
-UPLOAD_TIME, the time of the upload. User-facing messages are in Spanish: the users are
+The key of each value is the number of the ThingSpeak field it goes to, so the line has
+the same format in every stage of microbit-projects. Field 1 is UPLOAD_TIME, the time of
+the upload, which the program adds. Each ThingSpeak field is mapped to the name of a
+key of the object, or to UPLOAD_TIME. User-facing messages are in Spanish: the users are
 children of about 11 who follow the instructions of microbit-projects.
 """
 
@@ -55,12 +57,21 @@ FIELD_NUMBERS = range(1, 9)
 
 STATION_FIELDS: dict[int, str] = {
     1: UPLOAD_TIME,
+    2: "field2",
+    3: "field3",
+    4: "field4",
+    5: "field5",
+}
+"""The fields of the channel described in microbit-projects, stage 0: each one reads the
+key of the line that has its own number, and Field 1 is the time of the upload."""
+
+STATION_LABELS: dict[int, str] = {
     2: "temperatura",
     3: "presion",
     4: "humedad",
     5: "bateria",
 }
-"""The fields of the channel described in microbit-projects, stage 0."""
+"""What each field of the station measures, to tell the user instead of "field2"."""
 
 VARIABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 """What a variable name may look like: letters without accents, digits and _."""
@@ -167,8 +178,7 @@ def check_fields(fields: Mapping[int, str]) -> dict[int, str]:
         checked[number] = name
     if not any(name != UPLOAD_TIME for name in checked.values()):
         raise UploadSettingsError(
-            "Pon en algún campo el nombre de una variable del fichero, por ejemplo "
-            "temperatura."
+            "Pon en algún campo el nombre de una clave del fichero, por ejemplo field2."
         )
     return checked
 
@@ -448,3 +458,16 @@ def verify_data_file(path: Path, variables: list[str]) -> FileVerification:
             result.problems.append(f"Ninguna línea tiene la variable {name}.")
     del result.problems[MAXIMUM_PROBLEMS_LISTED:]
     return result
+
+
+def field_labels(fields: Mapping[int, str]) -> dict[int, str]:
+    """
+    Returns what to call each field when telling the user: its label in the station
+    (temperatura, presion...) if it reads the key of its own number, or else the name of
+    the key.
+    """
+    labels: dict[int, str] = {}
+    for number, name in fields.items():
+        is_station_key = name == f"field{number}"
+        labels[number] = STATION_LABELS.get(number, name) if is_station_key else name
+    return labels

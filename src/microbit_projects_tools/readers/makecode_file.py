@@ -3,7 +3,7 @@ Reader for the file of serial lines that the MakeCode simulator downloads.
 
 The micro:bit program writes one JSON object per line, for example:
 
-    {"temperatura":21,"presion":1013,"humedad":50,"bateria":3.9}
+    {"field2":21,"field3":1013,"field4":50,"field5":3.9}
 
 Each call to get() returns the measurements of the next line as DataFloat items. The
 file is not modified: the reader remembers how far it has read, so it can also follow
@@ -16,8 +16,8 @@ CSV export writes them, are accepted. Lines without an object are skipped.
 A JSON file with a list of objects, one per line, is read the same way:
 
     [
-    {"temperatura":21,"presion":1013,"humedad":50,"bateria":3.9},
-    {"temperatura":22,"presion":1012,"humedad":51,"bateria":3.9}
+    {"field2":21,"field3":1013,"field4":50,"field5":3.9},
+    {"field2":22,"field3":1012,"field4":51,"field5":3.9}
     ]
 
 The lines with only "[" or "]" are skipped without a warning.
@@ -56,12 +56,14 @@ class MakeCodeMeasurement(BaseModel):
 
 
 DEFAULT_MEASUREMENTS: dict[str, MakeCodeMeasurement] = {
-    "temperatura": MakeCodeMeasurement(key="temperature", unit="C"),
-    "presion": MakeCodeMeasurement(key="pressure", unit="hPa"),
-    "humedad": MakeCodeMeasurement(key="humidity_relative", unit="%"),
-    "bateria": MakeCodeMeasurement(key="battery", unit="V"),
+    "field2": MakeCodeMeasurement(key="temperature", unit="C"),
+    "field3": MakeCodeMeasurement(key="pressure", unit="hPa"),
+    "field4": MakeCodeMeasurement(key="humidity_relative", unit="%"),
+    "field5": MakeCodeMeasurement(key="battery", unit="V"),
 }
-"""The names written by the weather station of microbit-projects, stage 1."""
+"""The keys written by the weather station of microbit-projects: the number of the
+ThingSpeak field that each value goes to. Field 1 is the time of the upload, which the
+program adds."""
 
 
 class MakeCodeFileReaderConfig(ReaderAbstractConfig):

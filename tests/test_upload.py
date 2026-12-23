@@ -18,6 +18,7 @@ from microbit_projects_tools.upload import (
     check_fields,
     check_file,
     check_interval,
+    field_labels,
     is_end_of_file,
     verify_data_file,
 )
@@ -64,7 +65,7 @@ def test_fields_are_mapped_to_the_variables_of_the_file(tmp_path: Path) -> None:
 
 def test_station_fields_without_upload_time(tmp_path: Path) -> None:
     path = tmp_path / "datos.txt"
-    path.write_text('{"temperatura":21,"presion":1013,"humedad":50,"bateria":3.9}\n')
+    path.write_text('{"field2":21,"field3":1013,"field4":50,"field5":3.9}\n')
     server = FakeThingSpeak()
     fields = {n: name for n, name in STATION_FIELDS.items() if name != UPLOAD_TIME}
     pipeline = build_upload_pipeline(
@@ -250,3 +251,28 @@ def test_file_pipeline_counts_the_bytes_with_the_meter_and_reports_the_status(
     asyncio.run(pipeline.run_cycle())
 
     assert [(report.entry, report.status_code) for report in reports] == [("1", 200)]
+
+
+def test_station_fields_read_the_key_with_the_number_of_each_field() -> None:
+    assert STATION_FIELDS == {
+        1: UPLOAD_TIME,
+        2: "field2",
+        3: "field3",
+        4: "field4",
+        5: "field5",
+    }
+
+
+def test_field_labels_name_what_each_field_of_the_station_measures() -> None:
+    labels = field_labels(STATION_FIELDS)
+
+    assert [labels[number] for number in (2, 3, 4, 5)] == [
+        "temperatura",
+        "presion",
+        "humedad",
+        "bateria",
+    ]
+
+
+def test_field_labels_keep_the_name_of_a_key_that_is_not_the_one_of_its_field() -> None:
+    assert field_labels({2: "luz"}) == {2: "luz"}
