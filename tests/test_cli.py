@@ -47,9 +47,9 @@ def make_reporter(
 def test_file_pipeline_posts_one_line_per_cycle(tmp_path: Path) -> None:
     path = tmp_path / "datos.txt"
     path.write_text(
-        '{"field2":21,"field3":1013,"field4":50,"field5":3.9}\n'
+        '{"field1":100,"field2":21,"field3":1013,"field4":50,"field5":3.9}\n'
         "basura\n"
-        '{"field2":22,"field3":1012,"field4":51,"field5":3.9}\n'
+        '{"field1":120,"field2":22,"field3":1012,"field4":51,"field5":3.9}\n'
     )
     server = FakeThingSpeak()
     reporter, _, _ = make_reporter()
@@ -67,9 +67,9 @@ def test_file_pipeline_posts_one_line_per_cycle(tmp_path: Path) -> None:
 
     assert len(server.forms) == 2
     first = server.forms[0]
-    assert first.pop("field1").endswith("+00:00")
     assert first == {
         "api_key": "WRITEKEY",
+        "field1": "100.0",
         "field2": "21.0",
         "field3": "1013.0",
         "field4": "50.0",
@@ -328,7 +328,9 @@ def test_file_command_tells_that_the_file_is_fine(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "datos.json"
-    path.write_text('[\n{"field2":20,"field3":1,"field4":2,"field5":3},\n]\n')
+    path.write_text(
+        '[\n{"field1":5,"field2":20,"field3":1,"field4":2,"field5":3},\n]\n'
+    )
 
     cli.tell_file_verification(path, STATION_FIELDS)
 

@@ -119,11 +119,10 @@ class App:
         ttk.Label(
             fields_box,
             text="La línea de la micro:bit lleva en cada medida el nombre de su campo "
-            "(field2, field3...). El programa lo sube al campo con ese número.",
+            "(field1, field2...). El programa la sube al campo con ese número.",
             wraplength=560,
         ).grid(row=0, column=0, sticky="w", pady=(0, 4))
-        meaning = ["Field 1: hora de subida (la pone el programa)"]
-        meaning += [
+        meaning = [
             f"Field {number}: {label}" for number, label in STATION_LABELS.items()
         ]
         ttk.Label(fields_box, text="    ".join(meaning), wraplength=560).grid(

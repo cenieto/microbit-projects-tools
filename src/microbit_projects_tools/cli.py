@@ -103,7 +103,7 @@ def add_shared_arguments(command: argparse.ArgumentParser) -> None:
         metavar="NÚMERO=VARIABLE",
         help="qué clave de la línea va en un campo, por ejemplo 2=field2; se puede "
         "poner varias veces. Si no se pone ninguno, cada campo lee la clave con su "
-        "número (field2 va al Field 2) y el Field 1 es la hora",
+        "número (field1 va al Field 1, field2 al Field 2...)",
     )
 
 

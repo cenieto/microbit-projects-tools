@@ -4,12 +4,13 @@ Uploads the lines of a data file to ThingSpeak, one line per interval.
 Both the command line (cli.py) and the window (gui.py) build their pipeline here. The
 file has one JSON object per line, as the micro:bit of microbit-projects writes them:
 
-    {"field2":21,"field3":1013,"field4":50,"field5":3.9}
+    {"field1":3600,"field2":21,"field3":1013,"field4":50,"field5":3.9}
 
 The key of each value is the number of the ThingSpeak field it goes to, so the line has
-the same format in every stage of microbit-projects. Field 1 is UPLOAD_TIME, the time of
-the upload, which the program adds. Each ThingSpeak field is mapped to the name of a
-key of the object, or to UPLOAD_TIME. User-facing messages are in Spanish: the users are
+the same format in every stage of microbit-projects. Field 1 is the time of the
+measurement, which the micro:bit program writes into the line like the other values.
+Each ThingSpeak field is mapped to the name of a key of the object, or to UPLOAD_TIME,
+the time of the upload, which the program can add instead. User-facing messages are in Spanish: the users are
 children of about 11 who follow the instructions of microbit-projects.
 """
 
@@ -56,22 +57,24 @@ FIELD_NUMBERS = range(1, 9)
 """A ThingSpeak channel has fields 1 to 8."""
 
 STATION_FIELDS: dict[int, str] = {
-    1: UPLOAD_TIME,
+    1: "field1",
     2: "field2",
     3: "field3",
     4: "field4",
     5: "field5",
 }
 """The fields of the channel described in microbit-projects, stage 0: each one reads the
-key of the line that has its own number, and Field 1 is the time of the upload."""
+key of the line that has its own number. Field 1 is the time of the measurement, which
+comes in the line like the rest."""
 
 STATION_LABELS: dict[int, str] = {
+    1: "hora",
     2: "temperatura",
     3: "presion",
     4: "humedad",
     5: "bateria",
 }
-"""What each field of the station measures, to tell the user instead of "field2"."""
+"""What each field of the station holds, to tell the user instead of "field2"."""
 
 VARIABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 """What a variable name may look like: letters without accents, digits and _."""

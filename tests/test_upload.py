@@ -255,7 +255,7 @@ def test_file_pipeline_counts_the_bytes_with_the_meter_and_reports_the_status(
 
 def test_station_fields_read_the_key_with_the_number_of_each_field() -> None:
     assert STATION_FIELDS == {
-        1: UPLOAD_TIME,
+        1: "field1",
         2: "field2",
         3: "field3",
         4: "field4",
@@ -266,7 +266,8 @@ def test_station_fields_read_the_key_with_the_number_of_each_field() -> None:
 def test_field_labels_name_what_each_field_of_the_station_measures() -> None:
     labels = field_labels(STATION_FIELDS)
 
-    assert [labels[number] for number in (2, 3, 4, 5)] == [
+    assert [labels[number] for number in (1, 2, 3, 4, 5)] == [
+        "hora",
         "temperatura",
         "presion",
         "humedad",
