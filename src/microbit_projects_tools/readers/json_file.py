@@ -3,7 +3,7 @@ Reader for a file of measurements written in JSON, such as the ones that the Mak
 simulator downloads.
 
 The file is complete when the program starts: it is read once, when the reader is
-created, and it is not followed if it grows. It must be valid JSON, in one of these two forms:
+created, and it is not followed if it grows. It must be valid JSON, in one of these two forms, which are not mixed:
 
 * A JSON list of objects, as in a file of its own:
 
@@ -127,21 +127,27 @@ def load_json_objects(file_path: Path) -> list[dict[str, Any]]:
     """
     Reads the file and returns its JSON objects, in order.
 
-    The file holds JSON values one after another, separated only by white space. Each
-    one is an object or a list of objects, which is flattened.
+    The file is either one JSON list of objects and nothing else, or JSON objects one
+    after another, separated only by white space. The two forms are not mixed.
 
     Args:
         file_path: The file to read.
 
     Raises:
         OSError: If the file cannot be read.
-        JsonFileFormatError: If the file is not valid JSON in that form.
+        JsonFileFormatError: If the file is not valid JSON in one of those forms.
     """
     file_text = file_path.read_text(encoding="utf-8-sig")
-    json_objects: list[dict[str, Any]] = []
-    for json_value, line_number in decode_consecutive_json_values(file_text):
-        json_objects.extend(find_objects_of_json_value(json_value, line_number))
-    return json_objects
+    decoded_values = decode_consecutive_json_values(file_text)
+    is_first_value_a_list = bool(decoded_values) and isinstance(
+        decoded_values[0][0], list
+    )
+    if is_first_value_a_list:
+        return find_objects_of_file_with_a_list(decoded_values)
+    return [
+        find_object_of_json_value(json_value, line_number)
+        for json_value, line_number in decoded_values
+    ]
 
 
 def decode_consecutive_json_values(file_text: str) -> list[tuple[Any, int]]:
@@ -182,25 +188,44 @@ def skip_white_space(text: str, position: int) -> int:
     return WHITESPACE_PATTERN.match(text, position).end()  # type: ignore[union-attr]
 
 
-def find_objects_of_json_value(
-    json_value: Any, line_number: int
+def find_objects_of_file_with_a_list(
+    decoded_values: list[tuple[Any, int]],
 ) -> list[dict[str, Any]]:
     """
-    Returns the objects that a JSON value of the file holds.
+    Returns the objects of a file whose first value is a list, which must be its only
+    value.
 
     Args:
-        json_value: An object, or a list of objects.
+        decoded_values: The values of the file, each with the line where it starts.
+
+    Raises:
+        JsonFileFormatError: If there is something after the list or an item of the
+            list is not an object.
+    """
+    has_something_after_the_list = len(decoded_values) > 1
+    if has_something_after_the_list:
+        line_number_after_the_list = decoded_values[1][1]
+        raise JsonFileFormatError(
+            "nothing is allowed after the list", line_number_after_the_list
+        )
+    return find_objects_of_json_list(decoded_values[0][0])
+
+
+def find_object_of_json_value(json_value: Any, line_number: int) -> dict[str, Any]:
+    """
+    Returns a JSON value of a file of objects one after another, which must be an
+    object.
+
+    Args:
+        json_value: The value.
         line_number: The line of the file where the value starts.
 
     Raises:
-        JsonFileFormatError: If the value is not an object or a list of objects.
+        JsonFileFormatError: If the value is not an object.
     """
-    is_json_list = isinstance(json_value, list)
-    if is_json_list:
-        return find_objects_of_json_list(cast(list[Any], json_value))
     is_json_object = isinstance(json_value, dict)
     if is_json_object:
-        return [cast(dict[str, Any], json_value)]
+        return cast(dict[str, Any], json_value)
     raise JsonFileFormatError("expected an object", line_number)
 
 

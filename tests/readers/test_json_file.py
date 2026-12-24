@@ -16,7 +16,8 @@ from microbit_projects_tools.readers.json_file import (
     JsonFileReader,
     JsonFileReaderConfig,
     decode_consecutive_json_values,
-    find_objects_of_json_value,
+    find_object_of_json_value,
+    find_objects_of_json_list,
     json_object_to_data_dictionaries,
     load_json_objects,
 )
@@ -262,14 +263,16 @@ def test_error_inside_an_object_spread_over_lines_tells_its_line(
     assert error_info.value.line_number == 3
 
 
-def test_object_followed_by_a_list_of_numbers_raises_because_its_items_are_not_objects(
+def test_object_followed_by_a_list_of_numbers_raises_with_the_line_of_the_list(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "datos.txt"
     path.write_text('{"field2":21}\n[1, 2]\n')
 
-    with pytest.raises(JsonFileFormatError, match="item 1"):
+    with pytest.raises(JsonFileFormatError, match="expected an object") as error_info:
         make_reader(path)
+
+    assert error_info.value.line_number == 2
 
 
 def test_a_value_that_is_not_an_object_raises_with_the_line_where_it_starts(
@@ -316,5 +319,36 @@ def test_decode_consecutive_json_values_gives_each_value_with_its_line(
     assert decode_consecutive_json_values(text) == expected
 
 
-def test_find_objects_of_json_value_flattens_a_list_of_objects() -> None:
-    assert find_objects_of_json_value([{"a": 1}, {"b": 2}], 1) == [{"a": 1}, {"b": 2}]
+def test_find_objects_of_json_list_returns_the_items_of_a_list_of_objects() -> None:
+    assert find_objects_of_json_list([{"a": 1}, {"b": 2}]) == [{"a": 1}, {"b": 2}]
+
+
+def test_find_object_of_json_value_refuses_a_list_with_the_line() -> None:
+    with pytest.raises(JsonFileFormatError) as error_info:
+        find_object_of_json_value([{"a": 1}], 4)
+
+    assert error_info.value.line_number == 4
+
+
+def test_a_list_followed_by_an_object_raises_with_the_line_of_the_object(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('[{"field2":21}]\n{"field2":22}\n')
+
+    with pytest.raises(JsonFileFormatError) as error_info:
+        make_reader(path)
+
+    assert error_info.value.line_number == 2
+
+
+def test_an_object_followed_by_a_list_of_objects_raises_with_the_line_of_the_list(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('{"field2":21}\n[{"field2":22}]\n')
+
+    with pytest.raises(JsonFileFormatError) as error_info:
+        make_reader(path)
+
+    assert error_info.value.line_number == 2
