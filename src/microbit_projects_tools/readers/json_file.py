@@ -23,29 +23,27 @@ export writes them, a trailing comma... all raise a JsonFileFormatError that say
 the problem is, so the file is fixed instead of guessed.
 
 The reader goes over the objects of the file, not over its lines. Each call to get()
-returns the values of the next object as Data items, one per key: a
-DataInteger for a whole number and a DataFloat for any other number, with the key as it
-is written. The reader knows nothing of what the keys mean. When every object has been
-returned, get() returns an empty list. The file is not modified.
+returns the values of the next object as Data items, one per key, with the key as it is
+written. Which kind of Data each one is (DataInteger for a whole number, DataFloat for
+any other number, DataString for a text) is left to data_adapter.validate_python, which
+decides it from the type of the value; a value that is not valid Data (a bool, null, a
+list, NaN) becomes a DataError. The reader knows nothing of what the keys mean. When
+every object has been returned, get() returns an empty list. The file is not modified.
 """
 
 import asyncio
 import json
 import logging
-import math
 from collections import deque
 from pathlib import Path
 from typing import Any, Literal, cast
 
 from pydantic import Field
 
-from microbit_projects_tools.models.data import (
-    Data,
-    DataError,
-    DataFloat,
-    DataInteger,
+from microbit_projects_tools.readers.abcs import (
+    DataReaderBase,
+    ReaderAbstractConfig,
 )
-from microbit_projects_tools.readers.abcs import ReaderAbstract, ReaderAbstractConfig
 
 log = logging.getLogger(__name__)
 
@@ -78,9 +76,10 @@ class JsonFileReaderConfig(ReaderAbstractConfig):
     )
 
 
-class JsonFileReader(ReaderAbstract[Data]):
+class JsonFileReader(DataReaderBase):
     """
-    Reader that goes over the JSON objects of a file and returns the values of one per call.
+    Reader that goes over the JSON objects of a file and returns the values of one per
+    call.
     """
 
     def __init__(
@@ -97,16 +96,17 @@ class JsonFileReader(ReaderAbstract[Data]):
         self.config: JsonFileReaderConfig = config
         self._pending_objects: deque[dict[str, Any]] | None = None
 
-    async def get(
+    async def _get_data(
         self,
-    ) -> list[Data]:
+    ) -> list[dict[str, Any]]:
         """
-        Returns the values of the next object of the file; the file is read on the
+        Returns the dictionaries of the next object of the file; the file is read on the
         first call.
 
         Returns:
-            The Data of the next object, see json_object_to_data. An empty list when
-            every object has already been returned.
+            One dictionary per key of the next object, see
+            json_object_to_data_dictionaries. An empty list when every object has
+            already been returned.
 
         Raises:
             FileNotFoundError: If the file does not exist.
@@ -117,7 +117,7 @@ class JsonFileReader(ReaderAbstract[Data]):
         if has_no_more_objects:
             log.debug("%s: no more objects", self.config.file_path)
             return []
-        return json_object_to_data(cast(dict[str, Any], json_object))
+        return json_object_to_data_dictionaries(cast(dict[str, Any], json_object))
 
     def _take_next_object(self) -> dict[str, Any] | None:
         """
@@ -230,78 +230,20 @@ def parse_json_object(text: str) -> dict[str, Any] | None:
     return None
 
 
-def json_object_to_data(json_object: dict[str, Any]) -> list[Data]:
+def json_object_to_data_dictionaries(
+    json_object: dict[str, Any],
+) -> list[dict[str, Any]]:
     """
-    Turns the values of a JSON object into Data, one per key, in the order of the object.
+    Turns a JSON object into one dictionary per key, to be instantiated as Data.
 
     Args:
-        json_object: The JSON object of a line.
+        json_object: The object, e.g. {"field2": 21, "field5": 3.9}.
 
     Returns:
-        A DataInteger for each whole number and a DataFloat for each other number; a
-        value that is not a number gives a DataError with the same key.
+        The dictionaries, e.g. [{"key": "field2", "value": 21}, ...]. They have no
+        dtype: data_adapter.validate_python decides it from the type of each value.
     """
     return [
-        json_value_to_data(json_key, json_value)
+        {"key": json_key, "value": json_value}
         for json_key, json_value in json_object.items()
     ]
-
-
-def json_value_to_data(json_key: str, json_value: Any) -> Data:
-    """
-    Turns one value of a JSON object into Data.
-
-    Args:
-        json_key: The key of the value in the object.
-        json_value: The value.
-
-    Returns:
-        A DataInteger for a whole number, a DataFloat for another number and a
-        DataError if the value is not a number.
-    """
-    try:
-        number = to_number(json_value)
-    except ValueError as error:
-        return DataError.from_exception(json_key, error)
-    is_whole_number = isinstance(number, int)
-    if is_whole_number:
-        return DataInteger(key=json_key, value=cast(int, number))
-    return DataFloat(key=json_key, value=number)
-
-
-def to_number(value: Any) -> int | float:
-    """
-    Returns the value as an int if it is a whole number and as a float otherwise;
-    numbers written as text, like "21.5", are accepted.
-
-    Raises:
-        ValueError: If the value is not a finite number (true and false are not
-            numbers).
-    """
-    number: int | float | None = None
-    is_boolean = isinstance(value, bool)
-    is_text = isinstance(value, str)
-    is_numeric_type = isinstance(value, int | float) and not is_boolean
-    if is_text:
-        number = parse_number_text(value)
-    elif is_numeric_type:
-        number = value
-    is_number_missing = number is None
-    is_number_not_finite = is_number_missing or not math.isfinite(cast(float, number))
-    if is_number_not_finite:
-        raise ValueError(f"not a number: {value!r}")
-    return cast(int | float, number)
-
-
-def parse_number_text(text: str) -> int | float | None:
-    """
-    Returns the number written in the text, or None if it is not one.
-    """
-    try:
-        return int(text)
-    except ValueError:
-        pass
-    try:
-        return float(text)
-    except ValueError:
-        return None

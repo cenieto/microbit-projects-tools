@@ -1,11 +1,12 @@
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field
 
 from microbit_projects_tools.readers.abcs import (
     DataReaderAbstractConfig,
     DataReaderBase,
+    build_data_dictionary,
 )
 
 
@@ -40,11 +41,13 @@ class TimestampReader(DataReaderBase):
 
     async def _get_data(
         self,
-    ) -> str:
+    ) -> list[dict[str, Any]]:
         """
         Returns the current time.
 
         Returns:
-            The current UTC time in ISO 8601 format, without fractions of a second.
+            The dictionary of the current UTC time in ISO 8601 format, without
+            fractions of a second.
         """
-        return datetime.now(UTC).isoformat(timespec="seconds")
+        current_time_text = datetime.now(UTC).isoformat(timespec="seconds")
+        return [build_data_dictionary(self.config, current_time_text)]

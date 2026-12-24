@@ -15,10 +15,9 @@ from typing import Any, Literal, cast
 import serial
 from pydantic import Field
 
-from microbit_projects_tools.models.data import Data, DataError
-from microbit_projects_tools.readers.abcs import ReaderAbstract, ReaderAbstractConfig
+from microbit_projects_tools.readers.abcs import DataReaderBase, ReaderAbstractConfig
 from microbit_projects_tools.readers.json_file import (
-    json_object_to_data,
+    json_object_to_data_dictionaries,
     parse_json_object,
 )
 
@@ -41,7 +40,7 @@ class SerialPortReaderConfig(ReaderAbstractConfig):
     baud_rate: int = Field(MICROBIT_BAUD_RATE, gt=0, description="Speed of the port.")
 
 
-class SerialPortReader(ReaderAbstract[Data]):
+class SerialPortReader(DataReaderBase):
     """
     Reader that returns the values of the last line received at a serial port.
     """
@@ -81,26 +80,33 @@ class SerialPortReader(ReaderAbstract[Data]):
             cast(serial.Serial, self._port).close()
             self._port = None
 
-    async def get(self) -> list[Data]:
+    async def _get_data(self) -> list[dict[str, Any]]:
         """
         Takes everything that arrived at the port and returns the last line.
 
         Returns:
-            The Data of the last complete line with a JSON object, see
-            json_object_to_data; an empty list if there is none. If the port cannot
-            be read, a DataError with the key SERIAL_PORT_KEY; the port is closed, to
-            open it again on the next call.
+            The dictionaries of the last complete line with a JSON object, see
+            json_object_to_data_dictionaries; an empty list if there is none. If the
+            port cannot be read, the dictionary of a DataError with the key
+            SERIAL_PORT_KEY; the port is closed, to open it again on the next call.
         """
         try:
             text = await asyncio.to_thread(self._read_everything)
         except (serial.SerialException, OSError) as error:
             self.close()
-            return [DataError.from_exception(SERIAL_PORT_KEY, error)]
+            return [
+                {
+                    "dtype": "error",
+                    "key": SERIAL_PORT_KEY,
+                    "value": str(error),
+                    "error_type": type(error).__name__,
+                }
+            ]
         json_object = self._take_last_object(text)
         has_no_complete_line = json_object is None
         if has_no_complete_line:
             return []
-        return json_object_to_data(cast(dict[str, Any], json_object))
+        return json_object_to_data_dictionaries(cast(dict[str, Any], json_object))
 
     def _read_everything(self) -> str:
         """

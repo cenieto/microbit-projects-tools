@@ -16,6 +16,7 @@ User-facing messages are in Spanish: the users are children of about 11 who foll
 instructions of microbit-projects.
 """
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,7 +31,6 @@ from microbit_projects_tools.readers.json_file import (
     JsonFileFormatError,
     JsonFileReaderConfig,
     load_json_objects,
-    to_number,
 )
 from microbit_projects_tools.readers.serial_port import SerialPortReaderConfig
 from microbit_projects_tools.senders.abcs import SenderAbstract, SenderAbstractConfig
@@ -438,9 +438,21 @@ def verify_key_and_value_of_data_file(
                 "ser field1, field2... hasta field8."
             )
         return
-    try:
-        to_number(value)
-    except ValueError:
+    is_number = is_finite_number(value)
+    if not is_number:
         verification.problems.append(
             f"En la medición {object_number}, el valor de {key} no es un número."
         )
+
+
+def is_finite_number(value: Any) -> bool:
+    """
+    Tells whether a value of a JSON file is a number that ThingSpeak can store: an int
+    or a float that is not NaN or infinite. A bool is not a number here.
+    """
+    is_bool = isinstance(value, bool)
+    is_int_or_float = isinstance(value, int | float)
+    is_number = is_int_or_float and not is_bool
+    if is_number:
+        return math.isfinite(value)
+    return False

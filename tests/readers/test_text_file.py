@@ -4,11 +4,20 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from microbit_projects_tools.models.data import DataFloat, DataInteger, DataString
+from microbit_projects_tools.models.data import (
+    DataError,
+    DataFloat,
+    DataInteger,
+    DataString,
+)
 from microbit_projects_tools.readers.text_file import (
     TextFileReader,
     TextFileReaderConfig,
 )
+
+
+def string_dictionary(value: str) -> list[dict[str, object]]:
+    return [{"dtype": "string", "key": "test", "unit": None, "value": value}]
 
 
 def make_reader(path: Path) -> TextFileReader:
@@ -23,12 +32,12 @@ def test_returns_first_line_and_removes_it_in_place(tmp_path: Path) -> None:
     inode = path.stat().st_ino
     reader = make_reader(path)
 
-    assert asyncio.run(reader._get_data()) == "21.5"
+    assert asyncio.run(reader._get_data()) == string_dictionary("21.5")
     assert path.read_text() == "1013.2\n55\n"
     assert path.stat().st_ino == inode
 
-    assert asyncio.run(reader._get_data()) == "1013.2"
-    assert asyncio.run(reader._get_data()) == "55"
+    assert asyncio.run(reader._get_data()) == string_dictionary("1013.2")
+    assert asyncio.run(reader._get_data()) == string_dictionary("55")
     assert path.read_text() == ""
 
 
@@ -36,7 +45,7 @@ def test_last_line_without_newline(tmp_path: Path) -> None:
     path = tmp_path / "data.txt"
     path.write_text("only")
 
-    assert asyncio.run(make_reader(path)._get_data()) == "only"
+    assert asyncio.run(make_reader(path)._get_data()) == string_dictionary("only")
     assert path.read_text() == ""
 
 
@@ -44,7 +53,7 @@ def test_crlf_line_endings(tmp_path: Path) -> None:
     path = tmp_path / "data.txt"
     path.write_bytes(b"first\r\nsecond\r\n")
 
-    assert asyncio.run(make_reader(path)._get_data()) == "first"
+    assert asyncio.run(make_reader(path)._get_data()) == string_dictionary("first")
     assert path.read_bytes() == b"second\r\n"
 
 
@@ -96,13 +105,15 @@ def test_get_returns_validated_string(tmp_path: Path) -> None:
     assert data.value == "sunny"
 
 
-def test_get_invalid_value_raises(tmp_path: Path) -> None:
+def test_get_invalid_value_gives_a_data_error_with_the_key(tmp_path: Path) -> None:
     path = tmp_path / "data.txt"
     path.write_text("abc\n")
     config = TextFileReaderConfig(file_path=path, key="temperature", dtype="float")
 
-    with pytest.raises(ValidationError):
-        asyncio.run(TextFileReader(config).get())
+    (item,) = asyncio.run(TextFileReader(config).get())
+
+    assert isinstance(item, DataError)
+    assert item.key == "temperature"
 
 
 def test_invalid_dtype_rejected_at_config() -> None:

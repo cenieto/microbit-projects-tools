@@ -1,13 +1,14 @@
 import asyncio
 import sys
 from pathlib import Path
-from typing import BinaryIO, Literal
+from typing import Any, BinaryIO, Literal
 
 from pydantic import Field
 
 from microbit_projects_tools.readers.abcs import (
     DataReaderAbstractConfig,
     DataReaderBase,
+    build_data_dictionary,
 )
 
 CAN_LOCK_FILES = sys.platform != "win32"
@@ -52,18 +53,19 @@ class TextFileReader(DataReaderBase):
 
     async def _get_data(
         self,
-    ) -> str:
+    ) -> list[dict[str, Any]]:
         """
         Reads the first line of the text file and removes it from the file.
 
         Returns:
-            The first line, without its line ending.
+            The dictionary of the first line, without its line ending.
 
         Raises:
             FileNotFoundError: If the file does not exist.
             EOFError: If the file is empty.
         """
-        return await asyncio.to_thread(self._pop_first_line)
+        first_line = await asyncio.to_thread(self._pop_first_line)
+        return [build_data_dictionary(self.config, first_line)]
 
     def _pop_first_line(self) -> str:
         """

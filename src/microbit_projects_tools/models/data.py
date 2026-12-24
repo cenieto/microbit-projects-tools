@@ -1,7 +1,15 @@
 import uuid
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Discriminator,
+    Field,
+    Tag,
+    TypeAdapter,
+    model_validator,
+)
 
 # Types of the values a reader can be configured to produce.
 Dtype = Literal["string", "float", "integer"]
@@ -38,7 +46,7 @@ class DataString(DataBase):
 
 class DataFloat(DataBase):
     dtype: Literal["float"] = "float"
-    value: float
+    value: float = Field(allow_inf_nan=False)
 
 
 class DataInteger(DataBase):
@@ -63,8 +71,47 @@ class DataError(DataBase):
         return cls(key=key, value=str(error), error_type=type(error).__name__)
 
 
+def find_dtype_of_data(raw_data: Any) -> str | None:
+    """
+    Tells which kind of Data a dictionary, or an object that is already Data, is.
+
+    The kind is its "dtype" if it has one. A dictionary without "dtype" gets it from
+    the Python type of its "value": "integer" for a whole number, "float" for any other
+    number and "string" for a text. A bool, or a value of another type, has none, so it
+    is not valid Data.
+
+    Args:
+        raw_data: The dictionary, or the Data.
+
+    Returns:
+        The dtype, or None if it cannot be known.
+    """
+    is_dictionary = isinstance(raw_data, dict)
+    if not is_dictionary:
+        return getattr(raw_data, "dtype", None)
+    explicit_dtype = raw_data.get("dtype")
+    has_explicit_dtype = explicit_dtype is not None
+    if has_explicit_dtype:
+        return str(explicit_dtype)
+    value = raw_data.get("value")
+    is_bool = isinstance(value, bool)
+    is_whole_number = isinstance(value, int) and not is_bool
+    is_decimal_number = isinstance(value, float)
+    is_text = isinstance(value, str)
+    if is_whole_number:
+        return "integer"
+    if is_decimal_number:
+        return "float"
+    if is_text:
+        return "string"
+    return None
+
+
 Data = Annotated[
-    DataString | DataFloat | DataInteger | DataError,
-    Field(discriminator="dtype"),
+    Annotated[DataString, Tag("string")]
+    | Annotated[DataFloat, Tag("float")]
+    | Annotated[DataInteger, Tag("integer")]
+    | Annotated[DataError, Tag("error")],
+    Discriminator(find_dtype_of_data),
 ]
 data_adapter = TypeAdapter(Data)

@@ -9,16 +9,16 @@ from microbit_projects_tools.models.data import (
     DataError,
     DataFloat,
     DataInteger,
+    DataString,
 )
 from microbit_projects_tools.readers.json_file import (
     JsonFileFormatError,
     JsonFileReader,
     JsonFileReaderConfig,
     insert_commas_between_objects,
-    json_object_to_data,
+    json_object_to_data_dictionaries,
     load_json_objects,
     parse_json_object,
-    to_number,
 )
 
 LINE = '{"field1":1798101720,"field2":21,"field3":1013,"field4":50,"field5":3.9}'
@@ -174,29 +174,49 @@ def test_load_json_objects_returns_the_objects_of_a_list(tmp_path: Path) -> None
     assert load_json_objects(path) == [{"field2": 21}, {"field2": 22}]
 
 
-def test_value_that_is_not_a_number_gives_data_error(tmp_path: Path) -> None:
+def test_json_object_to_data_dictionaries_gives_one_dictionary_per_key_without_dtype() -> (
+    None
+):
+    dictionaries = json_object_to_data_dictionaries({"field2": 21, "field5": 3.9})
+
+    assert dictionaries == [
+        {"key": "field2", "value": 21},
+        {"key": "field5", "value": 3.9},
+    ]
+
+
+def test_get_data_returns_the_dictionaries_that_validate_python_instantiates(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "datos.txt"
-    path.write_text('{"field2":"calor","field3":"1013.5","field4":true}\n')
+    path.write_text('{"field2":21}\n')
 
-    temperature, pressure, humidity = read(make_reader(path))
+    dictionaries = asyncio.run(make_reader(path)._get_data())
 
-    assert isinstance(temperature, DataError)
-    assert temperature.key == "field2"
-    assert isinstance(pressure, DataFloat)
-    assert pressure.value == 1013.5
-    assert isinstance(humidity, DataError)
+    assert dictionaries == [{"key": "field2", "value": 21}]
 
 
-def test_number_written_as_text_follows_the_same_rule_as_a_number() -> None:
-    data = json_object_to_data({"field2": "21", "field3": "3.9"})
+def test_a_text_value_is_data_string(tmp_path: Path) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('{"field2":"calor"}\n')
 
-    assert [type(item) for item in data] == [DataInteger, DataFloat]
+    (item,) = read(make_reader(path))
+
+    assert isinstance(item, DataString)
 
 
-@pytest.mark.parametrize("value", [True, "calor", None, [1], float("inf")])
-def test_to_number_refuses_what_is_not_a_finite_number(value: object) -> None:
-    with pytest.raises(ValueError, match="not a number"):
-        to_number(value)
+@pytest.mark.parametrize("value_text", ["true", "null", "[1]", "NaN", "Infinity"])
+def test_a_value_that_is_not_valid_data_becomes_a_data_error_with_its_key(
+    tmp_path: Path, value_text: str
+) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('{"field2":' + value_text + ',"field3":5}\n')
+
+    error_item, valid_item = read(make_reader(path))
+
+    assert isinstance(error_item, DataError)
+    assert error_item.key == "field2"
+    assert isinstance(valid_item, DataInteger)
 
 
 def test_missing_file_raises(tmp_path: Path) -> None:

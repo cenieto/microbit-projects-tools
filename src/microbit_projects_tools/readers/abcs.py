@@ -1,8 +1,9 @@
 from abc import ABC, abstractmethod
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
-from microbit_projects_tools.models.data import Data, Dtype, data_adapter
+from microbit_projects_tools.models.data import Data, DataError, Dtype, data_adapter
 
 
 class ReaderAbstractConfig(BaseModel):
@@ -63,15 +64,42 @@ class DataReaderAbstract(ReaderAbstract[Data]):
     """
 
 
+def build_data_dictionary(
+    config: DataReaderAbstractConfig, value: str | float
+) -> dict[str, Any]:
+    """
+    Builds the dictionary of a Data from the configuration of a reader that produces a
+    single value.
+
+    Args:
+        config: The configuration, which says the dtype, the key and the unit.
+        value: The value that was read.
+
+    Returns:
+        A dictionary that data_adapter.validate_python turns into Data.
+    """
+    return {
+        "dtype": config.dtype,
+        "key": config.key,
+        "unit": config.unit,
+        "value": value,
+    }
+
+
 class DataReaderBase(DataReaderAbstract):
     """
-    Base class for data readers: subclasses implement _get_data, which returns the raw
-    value, and get() turns it into a validated Data.
+    Base class for data readers: subclasses implement _get_data, which returns one
+    dictionary per Data, and get() instantiates them with data_adapter.validate_python.
+
+    A dictionary has the "key" and the "value", and may have the "unit". If it also has
+    a "dtype" that is the kind of Data; if not, the kind comes from the type of the
+    value. A dictionary that is not valid Data becomes a DataError with its key, so the
+    other data of the same read are not lost.
     """
 
     def __init__(
         self,
-        config: DataReaderAbstractConfig,
+        config: ReaderAbstractConfig,
     ):
         """
         Initializes the data reader with the given configuration.
@@ -80,35 +108,50 @@ class DataReaderBase(DataReaderAbstract):
             config: The configuration for the data reader.
         """
         super().__init__(config)
-        self.config: DataReaderAbstractConfig = config
 
     @abstractmethod
     async def _get_data(
         self,
-    ) -> str | float | int:
+    ) -> list[dict[str, Any]]:
         """
-        Reads the raw value from the source.
+        Reads the source.
 
         Returns:
-            The raw value read from the source.
+            One dictionary per Data read, with what is needed to instantiate it.
         """
 
     async def get(
         self,
     ) -> list[Data]:
         """
-        Reads a value from the source and returns it as validated Data.
+        Reads the source and returns what it has read as validated Data.
 
         Returns:
             The data read from the source.
         """
+        data_dictionaries = await self._get_data()
         return [
-            data_adapter.validate_python(
-                {
-                    "dtype": self.config.dtype,
-                    "value": await self._get_data(),
-                    "key": self.config.key,
-                    "unit": self.config.unit,
-                }
-            )
+            validate_data_dictionary_or_report_error(data_dictionary)
+            for data_dictionary in data_dictionaries
         ]
+
+
+def validate_data_dictionary_or_report_error(data_dictionary: dict[str, Any]) -> Data:
+    """
+    Turns a dictionary into Data with data_adapter.validate_python.
+
+    Args:
+        data_dictionary: The dictionary, see DataReaderBase.
+
+    Returns:
+        The Data, or a DataError with the key of the dictionary if it is not valid.
+    """
+    try:
+        return data_adapter.validate_python(data_dictionary)
+    except ValidationError as error:
+        first_problem = error.errors()[0]["msg"]
+        return DataError(
+            key=str(data_dictionary.get("key", "")),
+            value=first_problem,
+            error_type=type(error).__name__,
+        )

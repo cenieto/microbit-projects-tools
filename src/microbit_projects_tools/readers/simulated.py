@@ -17,13 +17,14 @@ import random
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import Field, model_validator
 
 from microbit_projects_tools.readers.abcs import (
     DataReaderAbstractConfig,
     DataReaderBase,
+    build_data_dictionary,
 )
 
 # The rules live in the types so that subclasses, which redefine the fields to change
@@ -195,12 +196,13 @@ class SimulatedReader(DataReaderBase):
 
     async def _get_data(
         self,
-    ) -> float:
+    ) -> list[dict[str, Any]]:
         """
         Returns the simulated value at the current time.
 
         Returns:
-            The value, clamped to [minimum, maximum] and rounded to `decimals`.
+            The dictionary of the value, clamped to [minimum, maximum] and rounded to
+            `decimals`.
         """
         now = self._clock()
         simulated_hours_passed = (
@@ -215,4 +217,4 @@ class SimulatedReader(DataReaderBase):
             self.config.mean + self.daily_cycle(self.simulated_time(now)) + self._drift
         )
         value = min(max(value, self.config.minimum), self.config.maximum)
-        return round(value, self.config.decimals)
+        return [build_data_dictionary(self.config, round(value, self.config.decimals))]

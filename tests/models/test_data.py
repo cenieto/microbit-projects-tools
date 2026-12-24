@@ -3,7 +3,13 @@ import uuid
 import pytest
 from pydantic import ValidationError
 
-from microbit_projects_tools.models.data import DataError, DataFloat, data_adapter
+from microbit_projects_tools.models.data import (
+    DataError,
+    DataFloat,
+    DataInteger,
+    DataString,
+    data_adapter,
+)
 from microbit_projects_tools.readers.abcs import DataReaderAbstractConfig
 
 
@@ -60,3 +66,37 @@ def test_data_error_through_adapter() -> None:
 def test_reader_config_cannot_ask_for_error_dtype() -> None:
     with pytest.raises(ValidationError):
         DataReaderAbstractConfig(key="t", dtype="error")  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected_class"),
+    [
+        pytest.param(21, DataInteger, id="whole number"),
+        pytest.param(3.9, DataFloat, id="decimal number"),
+        pytest.param("calor", DataString, id="text"),
+    ],
+)
+def test_validate_python_decides_the_kind_of_data_from_the_value_without_dtype(
+    value: object, expected_class: type
+) -> None:
+    data = data_adapter.validate_python({"key": "field2", "value": value})
+
+    assert type(data) is expected_class
+    assert data.value == value
+
+
+@pytest.mark.parametrize("value", [True, None, [1], float("nan"), float("inf")])
+def test_validate_python_refuses_a_value_that_is_not_text_or_a_finite_number(
+    value: object,
+) -> None:
+    with pytest.raises(ValidationError):
+        data_adapter.validate_python({"key": "field2", "value": value})
+
+
+def test_validate_python_uses_the_dtype_when_it_is_given() -> None:
+    data = data_adapter.validate_python(
+        {"dtype": "float", "key": "field2", "value": "21.5"}
+    )
+
+    assert isinstance(data, DataFloat)
+    assert data.value == 21.5
