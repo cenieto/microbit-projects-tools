@@ -62,8 +62,8 @@ DEFAULT_MEASUREMENTS: dict[str, MakeCodeMeasurement] = {
     "field5": MakeCodeMeasurement(key="battery", unit="V"),
 }
 """The keys written by the weather station of microbit-projects: the number of the
-ThingSpeak field that each value goes to. Field 1 is the time of the measurement, in
-seconds."""
+ThingSpeak field that each value goes to. Field 1 is the real time of the measurement, as
+the number YYYYMMDDhhmmss."""
 
 
 class MakeCodeFileReaderConfig(ReaderAbstractConfig):
