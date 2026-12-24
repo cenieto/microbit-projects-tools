@@ -4,11 +4,11 @@ Uploads the lines of a data file to ThingSpeak, one line per interval.
 Both the command line (cli.py) and the window (gui.py) build their pipeline here. The
 file has one JSON object per line, as the micro:bit of microbit-projects writes them:
 
-    {"field1":"2026-12-24T09:42:00","field2":21,"field3":1013,"field4":50,"field5":3.9}
+    {"field1":20261224094200,"field2":21,"field3":1013,"field4":50,"field5":3.9}
 
 The key of each value is the number of the ThingSpeak field it goes to, so the line has
 the same format in every stage of microbit-projects. Field 1 is the real time of the
-measurement, as text in ISO 8601 (2026-12-24T09:42:00), which the micro:bit program writes into the line
+measurement (the number YYYYMMDDhhmmss), which the micro:bit program writes into the line
 like the other values.
 Each ThingSpeak field is mapped to the name of a key of the object, or to UPLOAD_TIME,
 the time of the upload, which the program can add instead. User-facing messages are in Spanish: the users are
@@ -76,9 +76,6 @@ STATION_LABELS: dict[int, str] = {
     5: "bateria",
 }
 """What each field of the station holds, to tell the user instead of "field2"."""
-
-TEXT_VARIABLES = frozenset({"field1"})
-"""The variables of the station that are text, not numbers: the time of the measurement."""
 
 VARIABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 """What a variable name may look like: letters without accents, digits and _."""
@@ -251,10 +248,7 @@ def build_upload_pipeline(
     variables = [name for name in checked.values() if name != UPLOAD_TIME]
     source = MakeCodeFileReaderConfig(
         file_path=file_path,
-        measurements={
-            name: MakeCodeMeasurement(key=name, is_text=name in TEXT_VARIABLES)
-            for name in variables
-        },
+        measurements={name: MakeCodeMeasurement(key=name) for name in variables},
     )
     return assemble_pipeline(
         source=source,
@@ -308,10 +302,7 @@ def build_usb_pipeline(
     variables = [name for name in checked.values() if name != UPLOAD_TIME]
     source = SerialPortReaderConfig(
         port=port.strip(),
-        measurements={
-            name: MakeCodeMeasurement(key=name, is_text=name in TEXT_VARIABLES)
-            for name in variables
-        },
+        measurements={name: MakeCodeMeasurement(key=name) for name in variables},
     )
     return assemble_pipeline(
         source=source,
@@ -421,7 +412,7 @@ def verify_data_file(path: Path, variables: list[str]) -> FileVerification:
     Checks that a data file has the format the upload expects.
 
     Every line must hold a JSON object (the brackets of a JSON list and the empty lines
-    are fine), the values of the variables must be numbers (but the time, which is text), and every variable must
+    are fine), the values of the variables must be numbers, and every variable must
     appear in some line. The file is not modified.
 
     Args:
@@ -455,8 +446,6 @@ def verify_data_file(path: Path, variables: list[str]) -> FileVerification:
             if name not in measurements:
                 continue
             found.add(name)
-            if name in TEXT_VARIABLES:
-                continue
             try:
                 to_number(measurements[name])
             except ValueError:
