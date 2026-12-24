@@ -9,6 +9,7 @@ next call. If no complete line arrived, the result is empty and nothing is uploa
 """
 
 import asyncio
+import json
 import logging
 from typing import Any, Literal, cast
 
@@ -16,10 +17,7 @@ import serial
 from pydantic import Field
 
 from microbit_projects_tools.readers.abcs import DataReaderBase, ReaderAbstractConfig
-from microbit_projects_tools.readers.json_file import (
-    json_object_to_data_dictionaries,
-    parse_json_object,
-)
+from microbit_projects_tools.readers.json_file import json_object_to_data_dictionaries
 
 log = logging.getLogger(__name__)
 
@@ -130,3 +128,18 @@ class SerialPortReader(DataReaderBase):
             if has_found_object:
                 return json_object
         return None
+
+
+def parse_json_object(text: str) -> dict[str, Any] | None:
+    """
+    Returns the JSON object written in the text, or None if the whole text is not a
+    JSON object.
+    """
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    is_object = isinstance(parsed, dict)
+    if is_object:
+        return cast(dict[str, Any], parsed)
+    return None

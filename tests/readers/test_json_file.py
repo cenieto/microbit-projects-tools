@@ -15,10 +15,10 @@ from microbit_projects_tools.readers.json_file import (
     JsonFileFormatError,
     JsonFileReader,
     JsonFileReaderConfig,
-    insert_commas_between_objects,
+    decode_consecutive_json_values,
+    find_objects_of_json_value,
     json_object_to_data_dictionaries,
     load_json_objects,
-    parse_json_object,
 )
 
 LINE = '{"field1":1798101720,"field2":21,"field3":1013,"field4":50,"field5":3.9}'
@@ -224,33 +224,6 @@ def test_missing_file_raises(tmp_path: Path) -> None:
         read(make_reader(tmp_path / "no-existe.txt"))
 
 
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        pytest.param(
-            LINE,
-            {
-                "field1": 1798101720,
-                "field2": 21,
-                "field3": 1013,
-                "field4": 50,
-                "field5": 3.9,
-            },
-            id="clean",
-        ),
-        pytest.param(
-            " " + '{"field2":21}' + "\r\n", {"field2": 21}, id="spaces around"
-        ),
-        pytest.param("12.3 " + '{"field2":21}', None, id="text before"),
-        pytest.param('"{""field2"":21}"', None, id="csv quotes"),
-        pytest.param("T=21,P=1013", None, id="old format"),
-        pytest.param("[1, 2]", None, id="not an object"),
-    ],
-)
-def test_parse_json_object(text: str, expected: dict[str, object] | None) -> None:
-    assert parse_json_object(text) == expected
-
-
 def test_unknown_config_field_rejected(tmp_path: Path) -> None:
     with pytest.raises(ValidationError):
         JsonFileReaderConfig(file_path=tmp_path, fichero="x")  # type: ignore[call-arg]
@@ -289,25 +262,59 @@ def test_error_inside_an_object_spread_over_lines_tells_its_line(
     assert error_info.value.line_number == 3
 
 
-def test_object_followed_by_a_list_raises_because_it_is_not_an_object(
+def test_object_followed_by_a_list_of_numbers_raises_because_its_items_are_not_objects(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "datos.txt"
     path.write_text('{"field2":21}\n[1, 2]\n')
 
-    with pytest.raises(JsonFileFormatError, match="item 2"):
-        read(make_reader(path))
+    with pytest.raises(JsonFileFormatError, match="item 1"):
+        make_reader(path)
+
+
+def test_a_value_that_is_not_an_object_raises_with_the_line_where_it_starts(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('{"field2":21}\n12.3\n')
+
+    with pytest.raises(JsonFileFormatError) as error_info:
+        make_reader(path)
+
+    assert error_info.value.line_number == 2
+
+
+def test_the_file_is_read_when_the_reader_is_created(tmp_path: Path) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('{"field2":21}\n')
+    reader = make_reader(path)
+    path.unlink()
+
+    assert values(read(reader)) == [("field2", 21)]
+
+
+def test_braces_inside_a_text_do_not_split_an_object(tmp_path: Path) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('{"field2":"}{"}{"field2":22}\n')
+
+    assert load_json_objects(path) == [{"field2": "}{"}, {"field2": 22}]
 
 
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        pytest.param('{"a":1}{"b":2}', '{"a":1},{"b":2}', id="together"),
-        pytest.param('{"a":1}\n{"b":2}\n', '{"a":1},\n{"b":2}\n', id="lines"),
-        pytest.param('{"a":{"b":1}}', '{"a":{"b":1}}', id="nested object is one"),
-        pytest.param("", "", id="empty"),
-        pytest.param('{"a":1} x', '{"a":1}, x', id="text after is kept"),
+        pytest.param("", [], id="empty"),
+        pytest.param(" \n\t ", [], id="only white space"),
+        pytest.param('{"a":1}{"b":2}', [({"a": 1}, 1), ({"b": 2}, 1)], id="together"),
+        pytest.param('{"a":1}\n\n{"b":2}', [({"a": 1}, 1), ({"b": 2}, 3)], id="lines"),
+        pytest.param('{"a":{"b":1}}', [({"a": {"b": 1}}, 1)], id="nested object"),
     ],
 )
-def test_insert_commas_between_objects(text: str, expected: str) -> None:
-    assert insert_commas_between_objects(text) == expected
+def test_decode_consecutive_json_values_gives_each_value_with_its_line(
+    text: str, expected: list[tuple[object, int]]
+) -> None:
+    assert decode_consecutive_json_values(text) == expected
+
+
+def test_find_objects_of_json_value_flattens_a_list_of_objects() -> None:
+    assert find_objects_of_json_value([{"a": 1}, {"b": 2}], 1) == [{"a": 1}, {"b": 2}]

@@ -11,6 +11,7 @@ from microbit_projects_tools.readers.serial_port import (
     SERIAL_PORT_KEY,
     SerialPortReader,
     SerialPortReaderConfig,
+    parse_json_object,
 )
 
 LINE_20_DEGREES = b'{"temperatura":20,"presion":1013}\n'
@@ -51,6 +52,9 @@ def reader(fake_port: FakeSerialPort) -> SerialPortReader:
     """A reader over the fake port."""
     config = SerialPortReaderConfig(port="COM3")
     return SerialPortReader(config)
+
+
+LINE = '{"field1":1798101720,"field2":21,"field3":1013,"field4":50,"field5":3.9}'
 
 
 def test_get_returns_nothing_when_no_line_has_arrived(
@@ -147,3 +151,32 @@ def test_close_closes_the_port(
     reader.close()
 
     assert fake_port.is_closed
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(
+            LINE,
+            {
+                "field1": 1798101720,
+                "field2": 21,
+                "field3": 1013,
+                "field4": 50,
+                "field5": 3.9,
+            },
+            id="clean",
+        ),
+        pytest.param(
+            " " + '{"field2":21}' + "\r\n", {"field2": 21}, id="spaces around"
+        ),
+        pytest.param("12.3 " + '{"field2":21}', None, id="text before"),
+        pytest.param('"{""field2"":21}"', None, id="csv quotes"),
+        pytest.param("T=21,P=1013", None, id="old format"),
+        pytest.param("[1, 2]", None, id="not an object"),
+    ],
+)
+def test_parse_json_object_returns_the_object_or_none_when_the_text_is_not_one(
+    text: str, expected: dict[str, object] | None
+) -> None:
+    assert parse_json_object(text) == expected

@@ -2,8 +2,8 @@
 Reader for a file of measurements written in JSON, such as the ones that the MakeCode
 simulator downloads.
 
-The file is complete when the program starts: it is read once and it is not followed
-if it grows. It must be valid JSON, in one of these two forms:
+The file is complete when the program starts: it is read once, when the reader is
+created, and it is not followed if it grows. It must be valid JSON, in one of these two forms:
 
 * A JSON list of objects, as in a file of its own:
 
@@ -31,9 +31,9 @@ list, NaN) becomes a DataError. The reader knows nothing of what the keys mean. 
 every object has been returned, get() returns an empty list. The file is not modified.
 """
 
-import asyncio
 import json
 import logging
+import re
 from collections import deque
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -87,147 +87,138 @@ class JsonFileReader(DataReaderBase):
         config: JsonFileReaderConfig,
     ):
         """
-        Initializes the JsonFileReader with the given configuration.
+        Initializes the JsonFileReader with the given configuration and reads the file.
 
         Args:
             config: The configuration for the JsonFileReader.
+
+        Raises:
+            OSError: If the file cannot be read.
+            JsonFileFormatError: If the file is not valid JSON.
         """
         super().__init__(config)
         self.config: JsonFileReaderConfig = config
-        self._pending_objects: deque[dict[str, Any]] | None = None
+        self._pending_objects: deque[dict[str, Any]] = deque(
+            load_json_objects(config.file_path)
+        )
 
     async def _get_data(
         self,
     ) -> list[dict[str, Any]]:
         """
-        Returns the dictionaries of the next object of the file; the file is read on the
-        first call.
+        Returns the dictionaries of the next object of the file.
 
         Returns:
             One dictionary per key of the next object, see
             json_object_to_data_dictionaries. An empty list when every object has
             already been returned.
-
-        Raises:
-            FileNotFoundError: If the file does not exist.
-            JsonFileFormatError: If the file is not valid JSON.
         """
-        json_object = await asyncio.to_thread(self._take_next_object)
-        has_no_more_objects = json_object is None
-        if has_no_more_objects:
-            log.debug("%s: no more objects", self.config.file_path)
-            return []
-        return json_object_to_data_dictionaries(cast(dict[str, Any], json_object))
-
-    def _take_next_object(self) -> dict[str, Any] | None:
-        """
-        Returns the next object that has not been returned yet, reading the file the
-        first time; None if there are no more.
-        """
-        is_file_not_read_yet = self._pending_objects is None
-        if is_file_not_read_yet:
-            self._pending_objects = deque(load_json_objects(self.config.file_path))
-        pending_objects = cast(deque[dict[str, Any]], self._pending_objects)
-        has_pending_objects = bool(pending_objects)
+        has_pending_objects = bool(self._pending_objects)
         if has_pending_objects:
-            return pending_objects.popleft()
-        return None
+            return json_object_to_data_dictionaries(self._pending_objects.popleft())
+        log.debug("%s: no more objects", self.config.file_path)
+        return []
+
+
+WHITESPACE_PATTERN: re.Pattern[str] = re.compile(r"\s*")
 
 
 def load_json_objects(file_path: Path) -> list[dict[str, Any]]:
     """
     Reads the file and returns its JSON objects, in order.
 
-    The file is a JSON list of objects if its first character is "[". Otherwise it is a
-    sequence of JSON objects separated by white space: commas are put between them and
-    the text is wrapped in brackets, so it is read as a list too.
+    The file holds JSON values one after another, separated only by white space. Each
+    one is an object or a list of objects, which is flattened.
 
     Args:
         file_path: The file to read.
 
     Raises:
         OSError: If the file cannot be read.
-        JsonFileFormatError: If the file is not valid JSON in one of those forms.
+        JsonFileFormatError: If the file is not valid JSON in that form.
     """
     file_text = file_path.read_text(encoding="utf-8-sig")
-    is_json_list = file_text.lstrip().startswith("[")
-    if not is_json_list:
-        file_text = "[" + insert_commas_between_objects(file_text) + "]"
-    return parse_json_list_text(file_text)
+    json_objects: list[dict[str, Any]] = []
+    for json_value, line_number in decode_consecutive_json_values(file_text):
+        json_objects.extend(find_objects_of_json_value(json_value, line_number))
+    return json_objects
 
 
-def parse_json_list_text(text: str) -> list[dict[str, Any]]:
+def decode_consecutive_json_values(file_text: str) -> list[tuple[Any, int]]:
     """
-    Returns the objects of a text that holds a JSON list of objects.
+    Decodes the JSON values of a text, written one after another and separated only by
+    white space.
+
+    Args:
+        file_text: The text to decode.
+
+    Returns:
+        Each value with the line of the text where it starts, starting at 1.
 
     Raises:
-        JsonFileFormatError: If the text is not valid JSON or an item is not an object.
+        JsonFileFormatError: If something between or after the values is not valid JSON.
     """
-    try:
-        parsed_list = json.loads(text)
-    except json.JSONDecodeError as error:
-        raise JsonFileFormatError(error.msg, error.lineno) from None
-    for item_number, item in enumerate(parsed_list, start=1):
+    decoder = json.JSONDecoder()
+    decoded_values: list[tuple[Any, int]] = []
+    position = skip_white_space(file_text, 0)
+    has_text_left = position < len(file_text)
+    while has_text_left:
+        try:
+            decoded_value, end_position = decoder.raw_decode(file_text, position)
+        except json.JSONDecodeError as error:
+            raise JsonFileFormatError(error.msg, error.lineno) from None
+        line_number = file_text.count("\n", 0, position) + 1
+        decoded_values.append((decoded_value, line_number))
+        position = skip_white_space(file_text, end_position)
+        has_text_left = position < len(file_text)
+    return decoded_values
+
+
+def skip_white_space(text: str, position: int) -> int:
+    """
+    Returns the position of the first character that is not white space, starting at
+    the given position.
+    """
+    return WHITESPACE_PATTERN.match(text, position).end()  # type: ignore[union-attr]
+
+
+def find_objects_of_json_value(
+    json_value: Any, line_number: int
+) -> list[dict[str, Any]]:
+    """
+    Returns the objects that a JSON value of the file holds.
+
+    Args:
+        json_value: An object, or a list of objects.
+        line_number: The line of the file where the value starts.
+
+    Raises:
+        JsonFileFormatError: If the value is not an object or a list of objects.
+    """
+    is_json_list = isinstance(json_value, list)
+    if is_json_list:
+        return find_objects_of_json_list(cast(list[Any], json_value))
+    is_json_object = isinstance(json_value, dict)
+    if is_json_object:
+        return [cast(dict[str, Any], json_value)]
+    raise JsonFileFormatError("expected an object", line_number)
+
+
+def find_objects_of_json_list(json_list: list[Any]) -> list[dict[str, Any]]:
+    """
+    Returns the items of a JSON list, which must all be objects.
+
+    Raises:
+        JsonFileFormatError: If an item is not an object. The line is not known: the
+            decoder does not tell where each item is.
+    """
+    for item_number, item in enumerate(json_list, start=1):
         is_item_an_object = isinstance(item, dict)
         if not is_item_an_object:
             raise JsonFileFormatError(
                 f"item {item_number} of the list is not an object"
             )
-    return cast(list[dict[str, Any]], parsed_list)
-
-
-def insert_commas_between_objects(text: str) -> str:
-    """
-    Puts a comma after each JSON object of a text of objects one after another, so
-    that, wrapped in brackets, it is a JSON list.
-
-    The braces are counted: "{" adds one and "}" takes one away, and each time the
-    count gets back to zero an object has ended. The comma that would end up before
-    the closing bracket is not put. The line breaks are not touched, so a line number
-    of the result is the line number of the text.
-
-    Args:
-        text: The objects, separated only by white space.
-
-    Returns:
-        The text with the commas. Whatever is not an object is left as it is, so the
-        parsing of the list fails and says where.
-    """
-    characters_with_commas: list[str] = []
-    open_braces_count = 0
-    last_comma_index: int | None = None
-    for character in text:
-        characters_with_commas.append(character)
-        open_braces_count += character == "{"
-        open_braces_count -= character == "}"
-        has_object_ended = open_braces_count == 0 and character == "}"
-        if has_object_ended:
-            characters_with_commas.append(",")
-            last_comma_index = len(characters_with_commas) - 1
-    has_final_comma = last_comma_index is not None
-    if has_final_comma:
-        text_after_final_comma = "".join(
-            characters_with_commas[cast(int, last_comma_index) + 1 :]
-        )
-        is_nothing_after_final_comma = not text_after_final_comma.strip()
-        if is_nothing_after_final_comma:
-            del characters_with_commas[cast(int, last_comma_index)]
-    return "".join(characters_with_commas)
-
-
-def parse_json_object(text: str) -> dict[str, Any] | None:
-    """
-    Returns the JSON object written in the text, or None if the whole text is not a
-    JSON object.
-    """
-    try:
-        parsed = json.loads(text)
-    except json.JSONDecodeError:
-        return None
-    is_object = isinstance(parsed, dict)
-    if is_object:
-        return cast(dict[str, Any], parsed)
-    return None
+    return cast(list[dict[str, Any]], json_list)
 
 
 def json_object_to_data_dictionaries(
