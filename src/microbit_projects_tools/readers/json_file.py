@@ -138,8 +138,9 @@ def load_json_objects(file_path: Path) -> list[dict[str, Any]]:
     """
     Reads the file and returns its JSON objects, in order.
 
-    The file is a JSON list of objects if its first character is "[", and a sequence of
-    JSON objects separated by white space otherwise.
+    The file is a JSON list of objects if its first character is "[". Otherwise it is a
+    sequence of JSON objects separated by white space: commas are put between them and
+    the text is wrapped in brackets, so it is read as a list too.
 
     Args:
         file_path: The file to read.
@@ -150,9 +151,9 @@ def load_json_objects(file_path: Path) -> list[dict[str, Any]]:
     """
     file_text = file_path.read_text(encoding="utf-8-sig")
     is_json_list = file_text.lstrip().startswith("[")
-    if is_json_list:
-        return parse_json_list_text(file_text)
-    return parse_json_object_sequence_text(file_text)
+    if not is_json_list:
+        file_text = "[" + insert_commas_between_objects(file_text) + "]"
+    return parse_json_list_text(file_text)
 
 
 def parse_json_list_text(text: str) -> list[dict[str, Any]]:
@@ -175,49 +176,43 @@ def parse_json_list_text(text: str) -> list[dict[str, Any]]:
     return cast(list[dict[str, Any]], parsed_list)
 
 
-def parse_json_object_sequence_text(text: str) -> list[dict[str, Any]]:
+def insert_commas_between_objects(text: str) -> str:
     """
-    Returns the objects of a text that holds JSON objects one after another, separated
-    only by white space. Where each object starts and ends does not matter: one per
-    line, several in a line, or one spread over several lines.
+    Puts a comma after each JSON object of a text of objects one after another, so
+    that, wrapped in brackets, it is a JSON list.
 
-    Raises:
-        JsonFileFormatError: If something that is not a JSON object is found.
-    """
-    decoder = json.JSONDecoder()
-    json_objects: list[dict[str, Any]] = []
-    position = skip_white_space(text, 0)
-    while position < len(text):
-        try:
-            parsed_value, position = decoder.raw_decode(text, position)
-        except json.JSONDecodeError as error:
-            raise JsonFileFormatError(error.msg, error.lineno) from None
-        is_object = isinstance(parsed_value, dict)
-        if not is_object:
-            raise JsonFileFormatError(
-                "found something that is not a JSON object",
-                line_number_of_position(text, position),
-            )
-        json_objects.append(parsed_value)
-        position = skip_white_space(text, position)
-    return json_objects
+    The braces are counted: "{" adds one and "}" takes one away, and each time the
+    count gets back to zero an object has ended. The comma that would end up before
+    the closing bracket is not put. The line breaks are not touched, so a line number
+    of the result is the line number of the text.
 
+    Args:
+        text: The objects, separated only by white space.
 
-def skip_white_space(text: str, position: int) -> int:
+    Returns:
+        The text with the commas. Whatever is not an object is left as it is, so the
+        parsing of the list fails and says where.
     """
-    Returns the position of the first character that is not white space, from the
-    given position on; the length of the text if there is none.
-    """
-    while position < len(text) and text[position].isspace():
-        position += 1
-    return position
-
-
-def line_number_of_position(text: str, position: int) -> int:
-    """
-    Returns the number of the line (starting at 1) that holds the position.
-    """
-    return text.count("\n", 0, position) + 1
+    characters_with_commas: list[str] = []
+    open_braces_count = 0
+    last_comma_index: int | None = None
+    for character in text:
+        characters_with_commas.append(character)
+        open_braces_count += character == "{"
+        open_braces_count -= character == "}"
+        has_object_ended = open_braces_count == 0 and character == "}"
+        if has_object_ended:
+            characters_with_commas.append(",")
+            last_comma_index = len(characters_with_commas) - 1
+    has_final_comma = last_comma_index is not None
+    if has_final_comma:
+        text_after_final_comma = "".join(
+            characters_with_commas[cast(int, last_comma_index) + 1 :]
+        )
+        is_nothing_after_final_comma = not text_after_final_comma.strip()
+        if is_nothing_after_final_comma:
+            del characters_with_commas[cast(int, last_comma_index)]
+    return "".join(characters_with_commas)
 
 
 def parse_json_object(text: str) -> dict[str, Any] | None:

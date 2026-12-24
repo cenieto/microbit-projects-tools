@@ -14,6 +14,7 @@ from microbit_projects_tools.readers.json_file import (
     JsonFileFormatError,
     JsonFileReader,
     JsonFileReaderConfig,
+    insert_commas_between_objects,
     json_object_to_data,
     load_json_objects,
     parse_json_object,
@@ -131,7 +132,6 @@ def test_file_is_read_once_and_a_growing_file_is_not_followed(tmp_path: Path) ->
         pytest.param('12.3 {"field2":21}\n', 1, id="text before the object"),
         pytest.param('{""field2"":21}\n', 1, id="doubled quotes"),
         pytest.param('{"field2":21},\n', 1, id="comma after the object"),
-        pytest.param('{"field2":21}\n[1, 2]\n', 2, id="line that is not an object"),
         pytest.param('{"field2":21}\n{"field2":22} x\n', 2, id="text after an object"),
     ],
 )
@@ -267,3 +267,27 @@ def test_error_inside_an_object_spread_over_lines_tells_its_line(
         read(make_reader(path))
 
     assert error_info.value.line_number == 3
+
+
+def test_object_followed_by_a_list_raises_because_it_is_not_an_object(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('{"field2":21}\n[1, 2]\n')
+
+    with pytest.raises(JsonFileFormatError, match="item 2"):
+        read(make_reader(path))
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param('{"a":1}{"b":2}', '{"a":1},{"b":2}', id="together"),
+        pytest.param('{"a":1}\n{"b":2}\n', '{"a":1},\n{"b":2}\n', id="lines"),
+        pytest.param('{"a":{"b":1}}', '{"a":{"b":1}}', id="nested object is one"),
+        pytest.param("", "", id="empty"),
+        pytest.param('{"a":1} x', '{"a":1}, x', id="text after is kept"),
+    ],
+)
+def test_insert_commas_between_objects(text: str, expected: str) -> None:
+    assert insert_commas_between_objects(text) == expected
