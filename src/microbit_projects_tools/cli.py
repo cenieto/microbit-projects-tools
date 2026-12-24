@@ -1,12 +1,13 @@
 """
 Command line of the weather station of microbit-projects.
 
-    estacion-thingspeak fichero --canal 1234567 --clave CLAVE --fichero datos.txt
+    estacion-thingspeak fichero --canal 1234567 --clave CLAVE --fichero datos.json
+    estacion-thingspeak log --canal 1234567 --clave CLAVE --fichero datos.txt
     estacion-thingspeak usb --canal 1234567 --clave CLAVE --puerto COM3
     estacion-thingspeak puertos
 
-"fichero" reads the file with the measurements and uploads one line to ThingSpeak every
---intervalo seconds. "usb" reads the lines that the micro:bit writes to its USB port,
+"fichero" reads a JSON file with a list of objects and "log" reads a JSON log with one
+object per line; both upload one object to ThingSpeak every --intervalo seconds. "usb" reads the lines that the micro:bit writes to its USB port,
 every second, and uploads the last one that arrived. "puertos" lists the serial ports
 and says which one is the micro:bit. Both tell how much data the
 messages use, handshake included. They run until Ctrl+C.
@@ -42,8 +43,10 @@ from microbit_projects_tools.readers.serial_port import MICROBIT_BAUD_RATE
 from microbit_projects_tools.senders.thingspeak import SendReport
 from microbit_projects_tools.traffic import BYTES_PER_MEGABYTE, TrafficMeter
 from microbit_projects_tools.upload import (
+    COMMAND_NAME_OF_FILE_KIND,
     DEFAULT_INTERVAL_S,
     MINIMUM_INTERVAL_S,
+    DataFileKind,
     build_upload_pipeline,
     build_usb_pipeline,
     is_end_of_file,
@@ -71,9 +74,16 @@ def parse_interval_in_seconds(text: str) -> float:
     return seconds
 
 
+FILE_KIND_OF_COMMAND_NAME: dict[str, DataFileKind] = {
+    command_name: file_kind
+    for file_kind, command_name in COMMAND_NAME_OF_FILE_KIND.items()
+}
+"""The kind of data file that each order that uploads a file reads."""
+
+
 def add_shared_arguments(command: argparse.ArgumentParser) -> None:
     """
-    Adds the arguments that "fichero" and "usb" have in common.
+    Adds the arguments that every order that uploads has in common.
     """
     command.add_argument(
         "--canal",
@@ -97,7 +107,10 @@ def build_parser() -> argparse.ArgumentParser:
         description="Sube a ThingSpeak las medidas de la estación meteorológica.",
     )
     commands = parser.add_subparsers(dest="command", required=True, metavar="ORDEN")
-    add_file_command(commands)
+    add_file_command(commands, "json_file", "un fichero JSON con una lista de objetos")
+    add_file_command(
+        commands, "json_log", "un fichero con un objeto JSON por línea (el de MakeCode)"
+    )
     add_usb_command(commands)
     add_ports_command(commands)
     return parser
@@ -105,23 +118,30 @@ def build_parser() -> argparse.ArgumentParser:
 
 def add_file_command(
     commands: "argparse._SubParsersAction[argparse.ArgumentParser]",
+    file_kind: DataFileKind,
+    file_description: str,
 ) -> None:
     """
-    Adds the order "fichero", which uploads the lines of a data file.
+    Adds the order that uploads a data file of the given kind: "fichero" or "log".
+
+    Args:
+        commands: Where the order is added.
+        file_kind: The kind of data file the order reads.
+        file_description: What the file holds, in Spanish, for the help.
     """
     file_command = commands.add_parser(
-        "fichero",
-        help="sube las líneas de un fichero de datos",
-        description="Lee un fichero de datos y sube una línea a ThingSpeak cada "
-        "--intervalo segundos. El fichero no se modifica. Si crece, sube también las "
-        "líneas nuevas. Pulsa Ctrl+C para parar.",
+        COMMAND_NAME_OF_FILE_KIND[file_kind],
+        help=f"sube los datos de {file_description}",
+        description=f"Lee {file_description} y sube un objeto a ThingSpeak cada "
+        "--intervalo segundos. El fichero se lee entero al empezar y no se modifica. "
+        "Pulsa Ctrl+C para parar.",
     )
     add_shared_arguments(file_command)
     file_command.add_argument(
         "--fichero",
         type=Path,
         required=True,
-        help="fichero con las líneas de la micro:bit",
+        help="fichero con los datos de la micro:bit",
     )
     file_command.add_argument(
         "--intervalo",
@@ -289,6 +309,7 @@ def build_file_pipeline(
     channel_id: int,
     api_key: str,
     file_path: Path,
+    file_kind: DataFileKind,
     reporter: ConsoleReporter,
     interval_s: float = DEFAULT_INTERVAL_S,
     transport: httpx.AsyncBaseTransport | None = None,
@@ -300,6 +321,7 @@ def build_file_pipeline(
         channel_id: The ThingSpeak channel.
         api_key: The write API key of the channel.
         file_path: The file with the measurements.
+        file_kind: What the file holds, see DataFileKind.
         reporter: Tells the user what happens.
         interval_s: Seconds between two uploads.
         transport: HTTP transport for ThingSpeak; tests pass an httpx.MockTransport.
@@ -312,6 +334,7 @@ def build_file_pipeline(
     return build_upload_pipeline(
         api_key=api_key,
         file_path=file_path,
+        file_kind=file_kind,
         interval_s=interval_s,
         channel_id=channel_id,
         transport=transport,
@@ -360,15 +383,19 @@ def port_can_be_opened(port: str) -> bool:
     return True
 
 
-def tell_file_verification(file_path: Path) -> bool:
+def tell_file_verification(file_path: Path, file_kind: DataFileKind) -> bool:
     """
     Checks the format of the file and tells the result.
+
+    Args:
+        file_path: The data file.
+        file_kind: What the file holds, see DataFileKind.
 
     Returns:
         True if the file is fine; False if something is wrong (it is told on the
         standard error).
     """
-    verification = verify_data_file(file_path)
+    verification = verify_data_file(file_path, file_kind)
     if verification.is_valid:
         print(
             f"El fichero está bien: {verification.line_count} líneas con datos.",
@@ -463,20 +490,22 @@ def start_file_upload(
     Checks the data file, tells what is going to happen and builds its pipeline.
 
     Args:
-        arguments: The arguments of the order "fichero".
+        arguments: The arguments of the order "fichero" or "log".
         api_key: The write API key of the channel.
         reporter: Tells the user what happens.
 
     Returns:
         The pipeline, or None if the file is not valid (it is told to the user).
     """
-    is_file_valid = tell_file_verification(arguments.fichero)
+    file_kind = FILE_KIND_OF_COMMAND_NAME[arguments.command]
+    is_file_valid = tell_file_verification(arguments.fichero, file_kind)
     if not is_file_valid:
         return None
     pipeline = build_file_pipeline(
         channel_id=arguments.canal,
         api_key=api_key,
         file_path=arguments.fichero,
+        file_kind=file_kind,
         reporter=reporter,
         interval_s=arguments.intervalo,
     )
@@ -544,10 +573,10 @@ def exit_if_data_file_is_missing(
     parser: argparse.ArgumentParser, arguments: argparse.Namespace
 ) -> None:
     """
-    Exits with status 2 and a message if the order is "fichero" and the file does not
+    Exits with status 2 and a message if the order uploads a file and the file does not
     exist.
     """
-    is_file_command = arguments.command == "fichero"
+    is_file_command = arguments.command in FILE_KIND_OF_COMMAND_NAME
     is_file_missing = is_file_command and not arguments.fichero.is_file()
     if is_file_missing:
         parser.error(f"no encuentro el fichero {arguments.fichero}")
@@ -588,7 +617,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     exit_if_data_file_is_missing(parser, arguments)
     logging.basicConfig(level=logging.WARNING, handlers=[SpanishConsoleHandler()])
 
-    is_file_command = arguments.command == "fichero"
+    is_file_command = arguments.command in FILE_KIND_OF_COMMAND_NAME
     reporter = ConsoleReporter(
         meter=TrafficMeter(),
         seconds_between_messages=arguments.intervalo if is_file_command else None,

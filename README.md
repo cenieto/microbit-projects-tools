@@ -17,17 +17,18 @@ El `field1` es la hora real de la medición, un timestamp Unix en segundos, UTC 
 En Windows, el programa es una ventana (`estacion-thingspeak.exe`, sin instalar nada) en la que se escribe:
 
 1. El **número del canal** (*Channel ID*) y la **clave de escritura** (*Write API Key*).
-2. De dónde vienen los datos, en una de las dos pestañas:
-    - **Fichero**: los **segundos entre envíos** (20 por defecto, 15 como mínimo, que es lo que acepta ThingSpeak gratis) y el **fichero de datos**, que se elige con el ratón. Al elegirlo, la ventana comprueba su formato y dice si está bien.
+2. De dónde vienen los datos, en una de las tres pestañas:
+    - **Fichero**: un fichero JSON con una **lista** de objetos entre corchetes, como el de la etapa 0. Se pone los **segundos entre envíos** (20 por defecto, 15 como mínimo, que es lo que acepta ThingSpeak gratis) y se elige el **fichero** con el ratón. Al elegirlo, la ventana comprueba su formato y dice si está bien.
+    - **Log**: un fichero con **un objeto JSON en cada línea**, como el que guarda la consola de MakeCode. Mismos segundos entre envíos y misma comprobación al elegirlo.
     - **USB**: el **puerto** de la micro:bit (por ejemplo `COM3`). **Buscar puertos** lo detecta solo: reconoce la micro:bit por sus identificadores USB (0D28:0204) y la deja elegida. El programa mira el cable cada segundo, coge todo lo que ha llegado y sube solo la última línea. Si no ha llegado nada, no sube nada.
 
 **Empezar a enviar** arranca y **Parar** detiene. En el cuadro de mensajes de abajo salen el resultado de la comprobación del fichero y el de cada envío (`Entrada N subida: ... (HTTPS 200; este mensaje ha gastado ...)`), o qué ha fallado.
 
-La ventana no sube nada por sí misma: ejecuta la línea de órdenes (`estacion-thingspeak-cli.exe`, que lleva dentro) y enseña lo que escribe. Lo que hace la ventana es lo que hacen las órdenes `fichero` y `usb` de abajo.
+La ventana no sube nada por sí misma: ejecuta la línea de órdenes (`estacion-thingspeak-cli.exe`, que lleva dentro) y enseña lo que escribe. Lo que hace la ventana es lo que hacen las órdenes `fichero`, `log` y `usb` de abajo.
 
 **El consumo de datos.** El programa cuenta los bytes que pasan por la conexión, con el saludo de cada envío (el *handshake* de HTTPS), porque eso es lo que cobra una tarifa de datos. Cada envío abre su propia conexión, como hará la micro:bit con el módem. Tras cada mensaje dice cuánto ha gastado, la media por mensaje y el total, y calcula el consumo al día a ese ritmo. Con un fichero, al acabar las líneas escribe además el resumen: mensajes enviados, consumo total en MB, consumo medio por mensaje y consumo al día. 1 KB son 1000 bytes y 1 MB son 1 000 000 de bytes. No se cuentan las cabeceras TCP/IP de cada paquete (unos 40 bytes), que añade el sistema operativo.
 
-El fichero tiene que ser JSON válido, ya escrito del todo antes de empezar (el programa no lo sigue si crece). Vale una lista de objetos entre corchetes, como el de la etapa 0, o los objetos uno detrás de otro, como los que descarga la consola de MakeCode. El programa recorre los objetos, no las líneas: da igual cuántos haya en cada línea. Si hay algo que no es JSON (comillas dobles repetidas, texto alrededor, una coma de más...) no sube nada y dice en qué línea está el error:
+El fichero tiene que estar ya escrito del todo antes de empezar (el programa no lo sigue si crece) y ser válido para su pestaña. La pestaña **Fichero** pide un documento JSON con una lista de objetos entre corchetes, como este:
 
 ```json
 [
@@ -36,7 +37,14 @@ El fichero tiene que ser JSON válido, ya escrito del todo antes de empezar (el 
 ]
 ```
 
-El fichero no se modifica: el programa lo recorre de arriba abajo, una línea por envío.
+La pestaña **Log** pide un objeto JSON completo en cada línea (las líneas vacías se ignoran):
+
+```json
+{"field1":1798101720,"field2":20,"field3":1013,"field4":50,"field5":3.9}
+{"field1":1798101740,"field2":21,"field3":1012,"field4":52,"field5":3.9}
+```
+
+El programa no adivina el formato: si un fichero está en la pestaña que no le toca, o tiene algo que no es JSON (comillas dobles repetidas, texto alrededor, una coma de más...), no sube nada y dice en qué línea está el error. El fichero no se modifica: el programa lo recorre de arriba abajo, un objeto por envío.
 
 ### Construir el `.exe`
 
@@ -53,7 +61,8 @@ El workflow [windows-exe.yaml](.github/workflows/windows-exe.yaml) los construye
 ### La línea de órdenes
 
 ```
-estacion-thingspeak fichero --canal 1234567 --clave CLAVE --fichero datos.txt
+estacion-thingspeak fichero --canal 1234567 --clave CLAVE --fichero datos.json
+estacion-thingspeak log --canal 1234567 --clave CLAVE --fichero datos.txt
 estacion-thingspeak usb --canal 1234567 --clave CLAVE --puerto COM3
 estacion-thingspeak puertos
 ```
@@ -64,11 +73,11 @@ estacion-thingspeak puertos
 |---|---|
 | `--canal` | Número del canal de ThingSpeak (*Channel ID*) |
 | `--clave` | Clave de escritura (*Write API Key*). Si no se pone, se lee de la variable de entorno `THINGSPEAK_API_KEY` |
-| `--fichero` | (`fichero`) Fichero de datos |
-| `--intervalo` | (`fichero`) Segundos entre dos subidas: 20 por defecto, 15 como mínimo |
+| `--fichero` | (`fichero`, `log`) Fichero de datos |
+| `--intervalo` | (`fichero`, `log`) Segundos entre dos subidas: 20 por defecto, 15 como mínimo |
 | `--puerto` | (`usb`) Puerto de la micro:bit |
 
-`fichero` sube una línea por intervalo. No modifica el fichero. Cuando se acaba, escribe el resumen del consumo de datos y termina. `usb` mira el puerto cada segundo y sube la última línea que ha llegado, hasta que se para con `Ctrl+C`. `fichero` también se puede parar con `Ctrl+C` antes de que acabe. Los mensajes normales salen por la salida estándar y los problemas por la de errores.
+`fichero` sube un objeto de la lista por intervalo, y `log` una línea. No modifican el fichero. Cuando se acaba, escribe el resumen del consumo de datos y termina. `usb` mira el puerto cada segundo y sube la última línea que ha llegado, hasta que se para con `Ctrl+C`. `fichero` y `log` también se pueden parar con `Ctrl+C` antes de que acabe. Los mensajes normales salen por la salida estándar y los problemas por la de errores.
 
 Se ignoran las líneas sin objeto JSON y lo que haya alrededor del objeto, así que también vale una exportación CSV de la consola. Cada línea va a una entrada del canal:
 

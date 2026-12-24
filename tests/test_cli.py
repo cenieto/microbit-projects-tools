@@ -53,6 +53,7 @@ def test_file_pipeline_posts_one_line_per_cycle(tmp_path: Path) -> None:
         channel_id=7,
         api_key="WRITEKEY",
         file_path=path,
+        file_kind="json_log",
         reporter=reporter,
         transport=httpx.MockTransport(server),
     )
@@ -83,6 +84,7 @@ def test_file_pipeline_tells_each_entry_with_the_answer_of_the_server(
         channel_id=7,
         api_key="K",
         file_path=path,
+        file_kind="json_log",
         reporter=reporter,
         transport=httpx.MockTransport(FakeThingSpeak()),
     )
@@ -103,6 +105,7 @@ def test_file_pipeline_tells_the_use_of_data_when_the_file_is_used_up(
         channel_id=7,
         api_key="K",
         file_path=path,
+        file_kind="json_log",
         reporter=reporter,
         transport=httpx.MockTransport(FakeThingSpeak()),
     )
@@ -127,6 +130,7 @@ def test_the_use_of_data_is_told_only_once_when_the_file_stays_used_up(
         channel_id=7,
         api_key="K",
         file_path=path,
+        file_kind="json_log",
         reporter=reporter,
         transport=httpx.MockTransport(FakeThingSpeak()),
     )
@@ -281,6 +285,7 @@ def test_main_runs_until_ctrl_c(
     assert built["channel_id"] == 7
     assert built["api_key"] == "ENVKEY"
     assert built["file_path"] == path
+    assert built["file_kind"] == "json_file"
     assert built["interval_s"] == 20.0
     assert capsys.readouterr().out.endswith("Parado.\n")
 
@@ -302,7 +307,7 @@ def test_file_command_tells_that_the_file_is_fine(
     path = tmp_path / "datos.json"
     path.write_text('[\n{"field1":5,"field2":20,"field3":1,"field4":2,"field5":3}\n]\n')
 
-    cli.tell_file_verification(path)
+    cli.tell_file_verification(path, "json_file")
 
     assert "El fichero está bien: 1 líneas con datos." in capsys.readouterr().out
 
@@ -313,7 +318,7 @@ def test_file_command_warns_about_a_broken_line_on_the_error_output(
     path = tmp_path / "datos.json"
     path.write_text("[\n{temperatura:20}\n]\n")
 
-    cli.tell_file_verification(path)
+    cli.tell_file_verification(path, "json_file")
 
     assert "Error: La línea 2" in capsys.readouterr().err
 
@@ -376,6 +381,7 @@ def test_run_until_stopped_or_end_of_file_ends_when_the_file_is_used_up(
         channel_id=7,
         api_key="K",
         file_path=path,
+        file_kind="json_log",
         reporter=reporter,
         interval_s=0.01,
         transport=httpx.MockTransport(FakeThingSpeak()),
@@ -403,7 +409,58 @@ def test_main_refuses_a_file_that_is_not_valid_json_and_builds_no_pipeline(
     monkeypatch.setenv(cli.API_KEY_ENV, "ENVKEY")
     monkeypatch.setattr(cli, "build_file_pipeline", pytest.fail)
 
-    status = cli.main(["fichero", "--canal", "7", "--fichero", str(path)])
+    status = cli.main(["log", "--canal", "7", "--fichero", str(path)])
 
     assert status == 1
     assert "Error: La línea 1 no está bien escrita" in capsys.readouterr().err
+
+
+def test_log_command_builds_the_pipeline_for_a_json_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('{"field2":21}\n')
+    built: dict[str, object] = {}
+
+    class InterruptedPipeline:
+        async def run(self) -> None:
+            raise KeyboardInterrupt
+
+    def fake_build(**arguments: object) -> InterruptedPipeline:
+        built.update(arguments)
+        return InterruptedPipeline()
+
+    monkeypatch.setenv(cli.API_KEY_ENV, "ENVKEY")
+    monkeypatch.setattr(cli, "build_file_pipeline", fake_build)
+
+    status = cli.main(["log", "--canal", "7", "--fichero", str(path)])
+
+    assert status == 0
+    assert built["file_kind"] == "json_log"
+
+
+def test_file_command_refuses_a_json_log_because_it_is_not_a_json_list(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('{"field2":21}\n{"field2":22}\n')
+    monkeypatch.setenv(cli.API_KEY_ENV, "ENVKEY")
+    monkeypatch.setattr(cli, "build_file_pipeline", pytest.fail)
+
+    status = cli.main(["fichero", "--canal", "7", "--fichero", str(path)])
+
+    assert status == 1
+    assert "Error: La línea 2 no está bien escrita" in capsys.readouterr().err
+
+
+def test_log_command_refuses_a_missing_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(
+            ["log", "--canal", "7", "--clave", "K", "--fichero", str(tmp_path / "x")]
+        )
+
+    assert "no encuentro el fichero" in capsys.readouterr().err

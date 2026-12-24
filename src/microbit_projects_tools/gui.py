@@ -2,19 +2,22 @@
 Window of the weather station of microbit-projects: estacion-thingspeak.exe on Windows.
 
 The user writes the channel number, the write API key and the seconds between uploads
-and chooses where the data comes from, in one of two tabs: "Fichero" (a data file, picked with the mouse) or "USB"
-(the port of the micro:bit). "Empezar a enviar" starts the upload and "Parar" stops it;
+and chooses where the data comes from, in one of three tabs: "Fichero" (a JSON file with
+a list of objects, picked with the mouse), "Log" (a file with one JSON object per line,
+as MakeCode writes it) or "USB" (the port of the micro:bit). "Empezar a enviar" starts the upload and "Parar" stops it;
 the log at the bottom tells how it goes.
 
 The window does not upload anything itself: it runs the command line (cli.py) in
 another process and shows what it writes, so what the window does is what the order
-`estacion-thingspeak fichero ...` or `estacion-thingspeak usb ...` does. Only the
+`estacion-thingspeak fichero ...`, `estacion-thingspeak log ...` or
+`estacion-thingspeak usb ...` does. Only the
 check of a data file, which has nothing to upload, is done here. The texts are in
 Spanish: the users are children of about 11 who follow the instructions of
 microbit-projects.
 """
 
 import contextlib
+import functools
 import queue
 import sys
 import tkinter as tk
@@ -37,6 +40,7 @@ from microbit_projects_tools.ports import (
 from microbit_projects_tools.upload import (
     DEFAULT_INTERVAL_S,
     MINIMUM_INTERVAL_S,
+    DataFileKind,
     UploadSettingsError,
     check_api_key,
     check_channel_id,
@@ -54,8 +58,12 @@ POLL_MS = 100
 """How often the window reads the lines of the order that is running."""
 
 FILE_TAB = 0
-USB_TAB = 1
-"""Positions of the tabs "Fichero" and "USB"."""
+LOG_TAB = 1
+USB_TAB = 2
+"""Positions of the tabs "Fichero", "Log" and "USB"."""
+
+FILE_KIND_OF_TAB: dict[int, DataFileKind] = {FILE_TAB: "json_file", LOG_TAB: "json_log"}
+"""The kind of data file that each tab that sends a file reads."""
 
 
 class App:
@@ -76,7 +84,9 @@ class App:
         self.api_key = tk.StringVar()
         self.show_key = tk.BooleanVar(value=False)
         self.interval = tk.StringVar(value=f"{DEFAULT_INTERVAL_S:g}")
-        self.file_path = tk.StringVar()
+        self.file_paths: dict[DataFileKind, tk.StringVar] = {
+            file_kind: tk.StringVar() for file_kind in FILE_KIND_OF_TAB.values()
+        }
         self.port = tk.StringVar()
         self.inputs: list[ttk.Entry | ttk.Checkbutton | ttk.Button | ttk.Combobox] = []
 
@@ -97,7 +107,16 @@ class App:
         self._build_channel_box(frame)
         self.tabs = ttk.Notebook(frame)
         self.tabs.grid(row=1, column=0, sticky="ew", pady=(0, 8))
-        self._build_file_tab()
+        self._build_data_file_tab(
+            "Fichero",
+            "json_file",
+            "Un fichero JSON con una lista de medidas, entre corchetes [ ].",
+        )
+        self._build_data_file_tab(
+            "Log",
+            "json_log",
+            "Un fichero con una medida en cada línea, como el que guarda MakeCode.",
+        )
         self._build_usb_tab()
         self._build_buttons(frame)
         self._build_log(frame)
@@ -158,15 +177,25 @@ class App:
         self.log.tag_configure("error", foreground="#b00020")
         self.log.tag_configure("ok", foreground="#1b5e20")
 
-    def _build_file_tab(self) -> None:
+    def _build_data_file_tab(
+        self, tab_title: str, file_kind: DataFileKind, explanation: str
+    ) -> None:
         """
-        Builds the tab to send a data file.
+        Builds a tab to send a data file of the given kind.
+
+        Args:
+            tab_title: The text of the tab.
+            file_kind: What the files of this tab hold.
+            explanation: What the file of this tab looks like, for the user.
         """
         tab = ttk.Frame(self.tabs, padding=8)
         tab.columnconfigure(1, weight=1)
-        self.tabs.add(tab, text="Fichero")
+        self.tabs.add(tab, text=tab_title)
         interval_spinbox = self._build_interval_row(tab)
-        choose_file_button = self._build_file_row(tab)
+        choose_file_button = self._build_file_row(tab, file_kind)
+        ttk.Label(tab, text=explanation, wraplength=560).grid(
+            row=3, column=0, columnspan=3, sticky="w", pady=(8, 0)
+        )
         self.inputs += [interval_spinbox, choose_file_button]
 
     def _build_interval_row(self, tab: ttk.Frame) -> ttk.Spinbox:
@@ -192,18 +221,20 @@ class App:
         ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 8))
         return interval_spinbox
 
-    def _build_file_row(self, tab: ttk.Frame) -> ttk.Button:
+    def _build_file_row(self, tab: ttk.Frame, file_kind: DataFileKind) -> ttk.Button:
         """
-        Builds the row to choose the data file; returns its button.
+        Builds the row to choose the data file of a kind; returns its button.
         """
         ttk.Label(tab, text="Fichero de datos").grid(
             row=2, column=0, sticky="w", padx=(0, 8)
         )
-        ttk.Entry(tab, textvariable=self.file_path, state="readonly").grid(
+        ttk.Entry(tab, textvariable=self.file_paths[file_kind], state="readonly").grid(
             row=2, column=1, sticky="ew"
         )
         choose_file_button = ttk.Button(
-            tab, text="Elegir fichero…", command=self._choose_file
+            tab,
+            text="Elegir fichero…",
+            command=functools.partial(self._choose_file, file_kind),
         )
         choose_file_button.grid(row=2, column=2, padx=(8, 0))
         return choose_file_button
@@ -267,11 +298,14 @@ class App:
                 "error",
             )
 
-    def _choose_file(self) -> None:
+    def _choose_file(self, file_kind: DataFileKind) -> None:
         """
-        Asks the user for the data file and checks it.
+        Asks the user for the data file of a tab and checks it.
+
+        Args:
+            file_kind: What the files of the tab hold.
         """
-        current_file_text = self.file_path.get()
+        current_file_text = self.file_paths[file_kind].get()
         current_folder = (
             Path(current_file_text).parent if current_file_text else Path.cwd()
         )
@@ -282,14 +316,18 @@ class App:
             initialdir=current_folder,
         )
         if chosen_file_text:
-            self.file_path.set(str(Path(chosen_file_text)))
-            self._verify_file()
+            self.file_paths[file_kind].set(str(Path(chosen_file_text)))
+            self._verify_file(file_kind)
 
-    def _verify_file(self) -> None:
+    def _verify_file(self, file_kind: DataFileKind) -> None:
         """
-        Checks the format of the chosen file and tells the result in the log.
+        Checks the format of the chosen file of a tab and tells the result in the log.
+
+        Args:
+            file_kind: What the files of the tab hold.
         """
-        verification = verify_data_file(Path(self.file_path.get()))
+        file_path = Path(self.file_paths[file_kind].get())
+        verification = verify_data_file(file_path, file_kind)
         if verification.is_valid:
             self.write(
                 f"El fichero está bien: {verification.line_count} líneas con datos.",
@@ -356,11 +394,13 @@ class App:
             UploadSettingsError: If something is missing or wrong.
         """
         channel_id = check_channel_id(self.channel_id.get())
-        is_file_tab_open = self.tabs.index("current") == FILE_TAB
-        if is_file_tab_open:
-            file_path = check_file(self.file_path.get())
+        current_tab_index = self.tabs.index("current")
+        is_data_file_tab_open = current_tab_index in FILE_KIND_OF_TAB
+        if is_data_file_tab_open:
+            file_kind = FILE_KIND_OF_TAB[current_tab_index]
+            file_path = check_file(self.file_paths[file_kind].get())
             interval_s = check_interval(self.interval.get())
-            return file_arguments(channel_id, file_path, interval_s)
+            return file_arguments(file_kind, channel_id, file_path, interval_s)
         port_name = device_name_of(self.port.get())
         is_port_name_missing = not port_name
         if is_port_name_missing:
@@ -397,12 +437,24 @@ class App:
         """
         state_when_idle = "disabled" if running else "normal"
         state_when_running = "normal" if running else "disabled"
-        other_tab_index = 1 - self.tabs.index("current")
         for widget in self.inputs:
             widget.configure(state=state_when_idle)
-        self.tabs.tab(other_tab_index, state=state_when_idle)
+        self._set_state_of_the_other_tabs(state_when_idle)
         self.start_button.configure(state=state_when_idle)
         self.stop_button.configure(state=state_when_running)
+
+    def _set_state_of_the_other_tabs(self, tab_state: str) -> None:
+        """
+        Sets the state of every tab but the one that is open.
+
+        Args:
+            tab_state: "normal" or "disabled".
+        """
+        current_tab_index = self.tabs.index("current")
+        for tab_index in range(self.tabs.index("end")):
+            is_current_tab = tab_index == current_tab_index
+            if not is_current_tab:
+                self.tabs.tab(tab_index, state=tab_state)
 
     def _poll(self) -> None:
         """

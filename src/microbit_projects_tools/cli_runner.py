@@ -15,6 +15,8 @@ import threading
 from pathlib import Path
 from typing import IO, cast
 
+from microbit_projects_tools.upload import COMMAND_NAME_OF_FILE_KIND, DataFileKind
+
 CLI_EXECUTABLE_NAME = "estacion-thingspeak-cli.exe"
 """The command line program that the .exe of the window carries inside."""
 
@@ -44,12 +46,15 @@ def build_cli_program_command() -> list[str]:
     return [sys.executable, "-m", "microbit_projects_tools.cli"]
 
 
-def file_arguments(channel_id: int, file_path: Path, interval_s: float) -> list[str]:
+def file_arguments(
+    file_kind: DataFileKind, channel_id: int, file_path: Path, interval_s: float
+) -> list[str]:
     """
-    Returns the arguments of the order "fichero".
+    Returns the arguments of the order that uploads a data file: "fichero" for a JSON
+    file and "log" for a JSON log.
     """
     return [
-        "fichero",
+        COMMAND_NAME_OF_FILE_KIND[file_kind],
         "--canal",
         str(channel_id),
         "--fichero",

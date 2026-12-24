@@ -12,6 +12,7 @@ from microbit_projects_tools.cli_runner import CliRun, Line
 
 def test_file_arguments_build_the_order_fichero() -> None:
     arguments = cli_runner.file_arguments(
+        file_kind="json_file",
         channel_id=7,
         file_path=Path("datos.json"),
         interval_s=20.0,
@@ -23,6 +24,25 @@ def test_file_arguments_build_the_order_fichero() -> None:
         "7",
         "--fichero",
         "datos.json",
+        "--intervalo",
+        "20",
+    ]
+
+
+def test_file_arguments_build_the_order_log_for_a_json_log() -> None:
+    arguments = cli_runner.file_arguments(
+        file_kind="json_log",
+        channel_id=7,
+        file_path=Path("datos.txt"),
+        interval_s=20.0,
+    )
+
+    assert arguments == [
+        "log",
+        "--canal",
+        "7",
+        "--fichero",
+        "datos.txt",
         "--intervalo",
         "20",
     ]

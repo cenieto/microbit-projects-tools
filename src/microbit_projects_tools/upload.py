@@ -20,7 +20,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import httpx
 
@@ -52,6 +52,17 @@ USB_READ_INTERVAL_S = 1.0
 DEFAULT_INTERVAL_S = 20.0
 MINIMUM_INTERVAL_S = 15.0
 """ThingSpeak, on a free account, drops updates that come faster than every 15 s."""
+
+
+DataFileKind = Literal["json_file", "json_log"]
+"""What a data file holds: "json_file" is a JSON list of objects, "json_log" is one JSON
+object per line. The tab of the window and the order of the command line decide it."""
+
+COMMAND_NAME_OF_FILE_KIND: dict[DataFileKind, str] = {
+    "json_file": "fichero",
+    "json_log": "log",
+}
+"""The order of the command line that uploads each kind of data file."""
 
 
 class UploadSettingsError(ValueError):
@@ -159,6 +170,7 @@ class CallbackSender(SenderAbstract):
 def build_upload_pipeline(
     api_key: str,
     file_path: Path,
+    file_kind: DataFileKind,
     interval_s: float = DEFAULT_INTERVAL_S,
     channel_id: int | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
@@ -176,7 +188,9 @@ def build_upload_pipeline(
 
     Args:
         api_key: The write API key of the channel.
-        file_path: The data file, see is_data_file_a_json_list.
+        file_path: The data file.
+        file_kind: "json_file" for a JSON list of objects, "json_log" for one JSON
+            object per line.
         interval_s: Seconds between two uploads.
         channel_id: The ThingSpeak channel, only for the logs.
         transport: HTTP transport for ThingSpeak; tests pass an httpx.MockTransport.
@@ -190,7 +204,7 @@ def build_upload_pipeline(
         UploadSettingsError: If the API key is wrong.
     """
     return assemble_pipeline(
-        source=choose_reader_configuration_for_data_file(file_path),
+        source=build_reader_configuration_for_data_file(file_path, file_kind),
         api_key=api_key,
         interval_s=interval_s,
         channel_id=channel_id,
@@ -248,47 +262,40 @@ def build_usb_pipeline(
     )
 
 
-def is_data_file_a_json_list(file_path: Path) -> bool:
+def build_reader_configuration_for_data_file(
+    file_path: Path, file_kind: DataFileKind
+) -> JsonFileReaderConfig | JsonLogReaderConfig:
     """
-    Tells whether a data file is a JSON file with a list of objects (it starts with
-    "[") and not a JSON log with one object per line, as MakeCode writes.
+    Returns the configuration of the reader for a data file of the given kind.
 
     Args:
         file_path: The data file.
-
-    Raises:
-        OSError: If the file cannot be read.
+        file_kind: "json_file" for a JSON list of objects, "json_log" for one JSON
+            object per line.
     """
-    file_text = file_path.read_text(encoding="utf-8-sig")
-    return file_text.lstrip().startswith("[")
-
-
-def choose_reader_configuration_for_data_file(
-    file_path: Path,
-) -> JsonFileReaderConfig | JsonLogReaderConfig:
-    """
-    Returns the configuration of the reader that fits the data file: the JSON file
-    reader for a list of objects, the JSON log reader for one object per line.
-
-    Raises:
-        OSError: If the file cannot be read.
-    """
-    is_json_list = is_data_file_a_json_list(file_path)
-    if is_json_list:
+    is_json_file = file_kind == "json_file"
+    if is_json_file:
         return JsonFileReaderConfig(file_path=file_path)
     return JsonLogReaderConfig(file_path=file_path)
 
 
-def load_objects_of_data_file(file_path: Path) -> list[dict[str, Any]]:
+def load_objects_of_data_file(
+    file_path: Path, file_kind: DataFileKind
+) -> list[dict[str, Any]]:
     """
-    Reads the objects of a data file with the reader that fits it.
+    Reads the objects of a data file with the reader of its kind.
+
+    Args:
+        file_path: The data file.
+        file_kind: "json_file" for a JSON list of objects, "json_log" for one JSON
+            object per line.
 
     Raises:
         OSError: If the file cannot be read.
         JsonFileFormatError: If the file is not valid for its reader.
     """
-    is_json_list = is_data_file_a_json_list(file_path)
-    if is_json_list:
+    is_json_file = file_kind == "json_file"
+    if is_json_file:
         return load_objects_of_json_file(file_path)
     return load_objects_of_json_log(file_path)
 
@@ -397,17 +404,19 @@ class FileVerification:
 MAXIMUM_PROBLEMS_LISTED = 5
 
 
-def verify_data_file(path: Path) -> FileVerification:
+def verify_data_file(path: Path, file_kind: DataFileKind) -> FileVerification:
     """
     Checks that a data file has the format the upload expects.
 
-    The file must be valid JSON: a list of objects (json_file.py), or one object per
-    line (json_log.py). The keys of
-    every object must be the name of a ThingSpeak field (field1 to field8) and its
-    values must be numbers. The file is not modified.
+    The file must be valid for its kind: a JSON list of objects (json_file.py) or one
+    object per line (json_log.py). The keys of every object must be the name of a
+    ThingSpeak field (field1 to field8) and its values must be numbers. The file is not
+    modified.
 
     Args:
         path: The data file.
+        file_kind: "json_file" for a JSON list of objects, "json_log" for one JSON
+            object per line.
 
     Returns:
         How many objects the file has and what is wrong. At most
@@ -416,7 +425,7 @@ def verify_data_file(path: Path) -> FileVerification:
     """
     verification = FileVerification()
     try:
-        json_objects = load_objects_of_data_file(path)
+        json_objects = load_objects_of_data_file(path, file_kind)
     except OSError as error:
         verification.problems.append(
             f"No puedo leer el fichero: {error.strerror or error}."
