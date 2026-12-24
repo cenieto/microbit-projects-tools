@@ -6,6 +6,10 @@ from microbit_projects_tools.readers.json_file import (
     JsonFileReader,
     JsonFileReaderConfig,
 )
+from microbit_projects_tools.readers.json_log import (
+    JsonLogReader,
+    JsonLogReaderConfig,
+)
 from microbit_projects_tools.readers.sequence import (
     SequenceReader,
     SequenceReaderConfig,
@@ -47,6 +51,7 @@ from microbit_projects_tools.transformers.identity import (
 READERS: dict[type[ReaderAbstractConfig], type[ReaderAbstract[Any]]] = {
     TextFileReaderConfig: TextFileReader,
     JsonFileReaderConfig: JsonFileReader,
+    JsonLogReaderConfig: JsonLogReader,
     SerialPortReaderConfig: SerialPortReader,
     TimestampReaderConfig: TimestampReader,
     SimulatedTemperatureReaderConfig: SimulatedReader,

@@ -13,6 +13,14 @@ from microbit_projects_tools.builder import (
 )
 from microbit_projects_tools.pipeline import DataPipeline
 from microbit_projects_tools.readers.abcs import DataReaderAbstractConfig
+from microbit_projects_tools.readers.json_file import (
+    JsonFileReader,
+    JsonFileReaderConfig,
+)
+from microbit_projects_tools.readers.json_log import (
+    JsonLogReader,
+    JsonLogReaderConfig,
+)
 from microbit_projects_tools.readers.sequence import (
     SequenceReader,
     SequenceReaderConfig,
@@ -195,3 +203,21 @@ def test_builds_simulated_reader() -> None:
 
     assert isinstance(reader, SimulatedReader)
     assert reader.config is config
+
+
+def test_build_reader_builds_a_json_file_reader(tmp_path: Path) -> None:
+    path = tmp_path / "datos.json"
+    path.write_text('[{"field2":21}]')
+
+    reader = build_reader(JsonFileReaderConfig(file_path=path))
+
+    assert isinstance(reader, JsonFileReader)
+
+
+def test_build_reader_builds_a_json_log_reader(tmp_path: Path) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('{"field2":21}\n')
+
+    reader = build_reader(JsonLogReaderConfig(file_path=path))
+
+    assert isinstance(reader, JsonLogReader)

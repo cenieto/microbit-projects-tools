@@ -1,7 +1,7 @@
 """
 Reader of the lines that the micro:bit writes to its USB serial port.
 
-The micro:bit program writes one JSON object per line, as in json_file.py, and the values become Data in the same way. Each
+The micro:bit program writes one JSON object per line, as in json_log.py, and the values become Data in the same way. Each
 call to get() takes everything that has arrived at the port since the last call, so the
 buffer of the port never grows, and keeps only the LAST complete line: if several
 arrived, the older ones are out of date. A line that is still arriving is kept for the
@@ -17,7 +17,9 @@ import serial
 from pydantic import Field
 
 from microbit_projects_tools.readers.abcs import DataReaderBase, ReaderAbstractConfig
-from microbit_projects_tools.readers.json_file import json_object_to_data_dictionaries
+from microbit_projects_tools.readers.json_objects import (
+    json_object_to_data_dictionaries,
+)
 
 log = logging.getLogger(__name__)
 

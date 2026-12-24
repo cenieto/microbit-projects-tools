@@ -28,10 +28,14 @@ from microbit_projects_tools.builder import build_reader
 from microbit_projects_tools.models.data import Data
 from microbit_projects_tools.pipeline import DataPipeline, DataPipelineConfig
 from microbit_projects_tools.readers.json_file import (
-    JsonFileFormatError,
     JsonFileReaderConfig,
-    load_json_objects,
+    load_objects_of_json_file,
 )
+from microbit_projects_tools.readers.json_log import (
+    JsonLogReaderConfig,
+    load_objects_of_json_log,
+)
+from microbit_projects_tools.readers.json_objects import JsonFileFormatError
 from microbit_projects_tools.readers.serial_port import SerialPortReaderConfig
 from microbit_projects_tools.senders.abcs import SenderAbstract, SenderAbstractConfig
 from microbit_projects_tools.senders.thingspeak import (
@@ -166,13 +170,13 @@ def build_upload_pipeline(
     """
     Builds the pipeline that uploads the lines of a data file to ThingSpeak.
 
-    Each cycle reads the next line of the file and posts its values; nothing is posted
-    once the file is used up. If the file grows, the new lines are uploaded too. The
-    file is not modified.
+    Each cycle reads the next object of the file and posts its values; nothing is posted
+    once the file is used up. The file is read when the pipeline is built and it is not
+    modified.
 
     Args:
         api_key: The write API key of the channel.
-        file_path: The file with one JSON object per line.
+        file_path: The data file, see is_data_file_a_json_list.
         interval_s: Seconds between two uploads.
         channel_id: The ThingSpeak channel, only for the logs.
         transport: HTTP transport for ThingSpeak; tests pass an httpx.MockTransport.
@@ -186,7 +190,7 @@ def build_upload_pipeline(
         UploadSettingsError: If the API key is wrong.
     """
     return assemble_pipeline(
-        source=JsonFileReaderConfig(file_path=file_path),
+        source=choose_reader_configuration_for_data_file(file_path),
         api_key=api_key,
         interval_s=interval_s,
         channel_id=channel_id,
@@ -244,8 +248,53 @@ def build_usb_pipeline(
     )
 
 
+def is_data_file_a_json_list(file_path: Path) -> bool:
+    """
+    Tells whether a data file is a JSON file with a list of objects (it starts with
+    "[") and not a JSON log with one object per line, as MakeCode writes.
+
+    Args:
+        file_path: The data file.
+
+    Raises:
+        OSError: If the file cannot be read.
+    """
+    file_text = file_path.read_text(encoding="utf-8-sig")
+    return file_text.lstrip().startswith("[")
+
+
+def choose_reader_configuration_for_data_file(
+    file_path: Path,
+) -> JsonFileReaderConfig | JsonLogReaderConfig:
+    """
+    Returns the configuration of the reader that fits the data file: the JSON file
+    reader for a list of objects, the JSON log reader for one object per line.
+
+    Raises:
+        OSError: If the file cannot be read.
+    """
+    is_json_list = is_data_file_a_json_list(file_path)
+    if is_json_list:
+        return JsonFileReaderConfig(file_path=file_path)
+    return JsonLogReaderConfig(file_path=file_path)
+
+
+def load_objects_of_data_file(file_path: Path) -> list[dict[str, Any]]:
+    """
+    Reads the objects of a data file with the reader that fits it.
+
+    Raises:
+        OSError: If the file cannot be read.
+        JsonFileFormatError: If the file is not valid for its reader.
+    """
+    is_json_list = is_data_file_a_json_list(file_path)
+    if is_json_list:
+        return load_objects_of_json_file(file_path)
+    return load_objects_of_json_log(file_path)
+
+
 def assemble_pipeline(
-    source: JsonFileReaderConfig | SerialPortReaderConfig,
+    source: JsonFileReaderConfig | JsonLogReaderConfig | SerialPortReaderConfig,
     api_key: str,
     interval_s: float,
     channel_id: int | None,
@@ -352,7 +401,8 @@ def verify_data_file(path: Path) -> FileVerification:
     """
     Checks that a data file has the format the upload expects.
 
-    The file must be valid JSON: a list of objects, or one object per line. The keys of
+    The file must be valid JSON: a list of objects (json_file.py), or one object per
+    line (json_log.py). The keys of
     every object must be the name of a ThingSpeak field (field1 to field8) and its
     values must be numbers. The file is not modified.
 
@@ -366,7 +416,7 @@ def verify_data_file(path: Path) -> FileVerification:
     """
     verification = FileVerification()
     try:
-        json_objects = load_json_objects(path)
+        json_objects = load_objects_of_data_file(path)
     except OSError as error:
         verification.problems.append(
             f"No puedo leer el fichero: {error.strerror or error}."
@@ -401,9 +451,12 @@ def describe_json_file_format_error(error: JsonFileFormatError) -> str:
         error: What the reader found wrong.
     """
     has_line_number = error.line_number is not None
-    where_text = f"La línea {error.line_number}" if has_line_number else "El fichero"
+    if has_line_number:
+        what_is_wrong = f"La línea {error.line_number} no está bien escrita."
+    else:
+        what_is_wrong = "El fichero no está bien escrito."
     return (
-        f"{where_text} no está bien escrita. Mira si falta una coma, una comilla o "
+        f"{what_is_wrong} Mira si falta una coma, una comilla o "
         "una llave, o si sobra alguna (por ejemplo comillas repetidas o una coma al "
         "final)."
     )

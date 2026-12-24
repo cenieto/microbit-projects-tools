@@ -6,6 +6,8 @@ import httpx
 import pytest
 
 from microbit_projects_tools.models.data import Data, DataFloat
+from microbit_projects_tools.readers.json_file import JsonFileReaderConfig
+from microbit_projects_tools.readers.json_log import JsonLogReaderConfig
 from microbit_projects_tools.senders.thingspeak import SendReport
 from microbit_projects_tools.upload import (
     UploadSettingsError,
@@ -15,6 +17,8 @@ from microbit_projects_tools.upload import (
     check_channel_id,
     check_file,
     check_interval,
+    choose_reader_configuration_for_data_file,
+    is_data_file_a_json_list,
     is_end_of_file,
     verify_data_file,
 )
@@ -259,3 +263,54 @@ def test_verify_data_file_refuses_what_is_not_valid_json_and_tells_the_line(
     assert len(result.problems) == 1
     assert "no está bien escrita" in result.problems[0]
     assert "línea" in result.problems[0].lower()
+
+
+def test_is_data_file_a_json_list_is_true_when_the_file_starts_with_a_bracket(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "prueba.json"
+    path.write_text('\n [{"field2":21}]')
+
+    assert is_data_file_a_json_list(path)
+
+
+def test_is_data_file_a_json_list_is_false_when_the_file_starts_with_an_object(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('{"field2":21}\n')
+
+    assert not is_data_file_a_json_list(path)
+
+
+def test_choose_reader_configuration_for_data_file_gives_the_json_file_reader_for_a_list(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "prueba.json"
+    path.write_text('[{"field2":21}]')
+
+    assert choose_reader_configuration_for_data_file(path) == JsonFileReaderConfig(
+        file_path=path
+    )
+
+
+def test_choose_reader_configuration_for_data_file_gives_the_json_log_reader_for_lines(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('{"field2":21}\n')
+
+    assert choose_reader_configuration_for_data_file(path) == JsonLogReaderConfig(
+        file_path=path
+    )
+
+
+def test_verify_data_file_says_that_the_file_is_not_well_written_when_the_list_has_no_line(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "prueba.json"
+    path.write_text("[1, 2]")
+
+    result = verify_data_file(path)
+
+    assert result.problems[0].startswith("El fichero no está bien escrito.")

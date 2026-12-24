@@ -20,8 +20,8 @@ from microbit_projects_tools.traffic import (
     TrafficMeter,
 )
 
-FILE_READER_KEY = "json_file"
-"""Key of the DataError given when the data file cannot be read."""
+FILE_READER_KEYS = ("json_file", "json_log")
+"""Keys of the DataError given when the data file cannot be read."""
 
 
 def describe_error(error: BaseException) -> str:
@@ -80,7 +80,7 @@ def describe_data_error(error: DataError) -> str:
     """
     Returns the message for one value of the file or the port that could not be read.
     """
-    is_file_unreadable = error.key == FILE_READER_KEY
+    is_file_unreadable = error.key in FILE_READER_KEYS
     is_port_unreadable = error.key == SERIAL_PORT_KEY
     if is_file_unreadable:
         return f"No puedo leer el fichero: {error.value}"

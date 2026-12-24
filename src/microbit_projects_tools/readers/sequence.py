@@ -7,6 +7,7 @@ from pydantic import Field
 from microbit_projects_tools.models.data import Data, DataError
 from microbit_projects_tools.readers.abcs import ReaderAbstract, ReaderAbstractConfig
 from microbit_projects_tools.readers.json_file import JsonFileReaderConfig
+from microbit_projects_tools.readers.json_log import JsonLogReaderConfig
 from microbit_projects_tools.readers.serial_port import SerialPortReaderConfig
 from microbit_projects_tools.readers.simulated import (
     SimulatedHumidityReaderConfig,
@@ -34,6 +35,7 @@ class SequenceReaderConfig(ReaderAbstractConfig):
 ReaderConfig = Annotated[
     TextFileReaderConfig
     | JsonFileReaderConfig
+    | JsonLogReaderConfig
     | SerialPortReaderConfig
     | TimestampReaderConfig
     | SimulatedTemperatureReaderConfig

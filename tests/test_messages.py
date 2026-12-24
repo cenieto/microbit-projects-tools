@@ -64,10 +64,12 @@ def test_describe_data_errors() -> None:
         DataFloat(key="luz", value=1),
         DataError(key="ruido", value="not a number", error_type="ValueError"),
         DataError(key="json_file", value="No such file", error_type="OSError"),
+        DataError(key="json_log", value="No such log", error_type="OSError"),
     ]
     assert messages.describe_data_errors(data) == [
         "El valor de ruido no es un número: me lo salto.",
         "No puedo leer el fichero: No such file",
+        "No puedo leer el fichero: No such log",
     ]
 
 
