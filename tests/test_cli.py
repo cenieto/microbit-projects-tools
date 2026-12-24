@@ -47,9 +47,9 @@ def make_reporter(
 def test_file_pipeline_posts_one_line_per_cycle(tmp_path: Path) -> None:
     path = tmp_path / "datos.txt"
     path.write_text(
-        '{"field1":100,"field2":21,"field3":1013,"field4":50,"field5":3.9}\n'
+        '{"field1":"2026-12-24T09:42:00","field2":21,"field3":1013,"field4":50,"field5":3.9}\n'
         "basura\n"
-        '{"field1":120,"field2":22,"field3":1012,"field4":51,"field5":3.9}\n'
+        '{"field1":"2026-12-24T09:42:20","field2":22,"field3":1012,"field4":51,"field5":3.9}\n'
     )
     server = FakeThingSpeak()
     reporter, _, _ = make_reporter()
@@ -69,7 +69,7 @@ def test_file_pipeline_posts_one_line_per_cycle(tmp_path: Path) -> None:
     first = server.forms[0]
     assert first == {
         "api_key": "WRITEKEY",
-        "field1": "100.0",
+        "field1": "2026-12-24T09:42:00",
         "field2": "21.0",
         "field3": "1013.0",
         "field4": "50.0",

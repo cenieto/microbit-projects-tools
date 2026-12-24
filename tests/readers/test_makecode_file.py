@@ -181,3 +181,22 @@ def test_json_list_with_one_object_per_line(
     assert read(reader)[0].value == 22.0
     assert read(reader) == []
     assert caplog.records == []
+
+
+def test_measurement_marked_as_text_gives_data_string(tmp_path: Path) -> None:
+    path = tmp_path / "datos.json"
+    path.write_text('{"field1":"2026-12-24T09:42:00","field2":21}\n')
+    reader = make_reader(
+        path,
+        measurements={
+            "field1": {"key": "field1", "is_text": True},
+            "field2": {"key": "field2"},
+        },
+    )
+
+    data = read(reader)
+
+    assert [(item.dtype, item.key, item.value) for item in data] == [
+        ("string", "field1", "2026-12-24T09:42:00"),
+        ("float", "field2", 21.0),
+    ]

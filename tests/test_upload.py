@@ -277,3 +277,26 @@ def test_field_labels_name_what_each_field_of_the_station_measures() -> None:
 
 def test_field_labels_keep_the_name_of_a_key_that_is_not_the_one_of_its_field() -> None:
     assert field_labels({2: "luz"}) == {2: "luz"}
+
+
+def test_verify_data_file_accepts_text_in_the_time_field(tmp_path: Path) -> None:
+    path = write_lines(tmp_path, '{"field1":"2026-12-24T09:42:00","field2":21}\n')
+
+    result = verify_data_file(path, ["field1", "field2"])
+
+    assert result.is_valid
+
+
+def test_build_upload_pipeline_sends_the_time_field_as_text(tmp_path: Path) -> None:
+    path = write_lines(tmp_path, '{"field1":"2026-12-24T09:42:00","field2":21}\n')
+    server = FakeThingSpeak()
+    pipeline = build_upload_pipeline(
+        api_key="CLAVE",
+        file_path=path,
+        fields={1: "field1", 2: "field2"},
+        transport=httpx.MockTransport(server),
+    )
+
+    asyncio.run(pipeline.run_cycle())
+
+    assert server.forms[0]["field1"] == "2026-12-24T09:42:00"

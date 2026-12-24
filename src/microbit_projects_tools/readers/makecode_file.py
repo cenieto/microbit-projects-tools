@@ -3,7 +3,7 @@ Reader for the file of serial lines that the MakeCode simulator downloads.
 
 The micro:bit program writes one JSON object per line, for example:
 
-    {"field2":21,"field3":1013,"field4":50,"field5":3.9}
+    {"field1":"2026-12-24T09:42:00","field2":21,"field3":1013,"field4":50}
 
 Each call to get() returns the measurements of the next line as DataFloat items. The
 file is not modified: the reader remembers how far it has read, so it can also follow
@@ -32,7 +32,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from microbit_projects_tools.models.data import Data, DataError, DataFloat
+from microbit_projects_tools.models.data import Data, DataError, DataFloat, DataString
 from microbit_projects_tools.readers.abcs import ReaderAbstract, ReaderAbstractConfig
 
 log = logging.getLogger(__name__)
@@ -53,6 +53,10 @@ class MakeCodeMeasurement(BaseModel):
 
     key: str = Field(..., description="Key of the Data built from the value.")
     unit: str | None = Field(None, description="Unit of the Data built from the value.")
+    is_text: bool = Field(
+        False,
+        description="True if the value is text (a DataString) instead of a number.",
+    )
 
 
 DEFAULT_MEASUREMENTS: dict[str, MakeCodeMeasurement] = {
@@ -63,7 +67,7 @@ DEFAULT_MEASUREMENTS: dict[str, MakeCodeMeasurement] = {
 }
 """The keys written by the weather station of microbit-projects: the number of the
 ThingSpeak field that each value goes to. Field 1 is the real time of the measurement, as
-the number YYYYMMDDhhmmss."""
+text in ISO 8601 (2026-12-24T09:42:00)."""
 
 
 class MakeCodeFileReaderConfig(ReaderAbstractConfig):
@@ -178,12 +182,22 @@ def measurements_to_data(
             ignored.
 
     Returns:
-        One DataFloat per name found in the object, in the order of names; a value
-        that is not a number gives a DataError.
+        One DataFloat per name found in the object (a DataString if the measurement
+        is text), in the order of names; a value that is not a number gives a
+        DataError.
     """
     data: list[Data] = []
     for name, measurement in names.items():
         if name not in measurements:
+            continue
+        if measurement.is_text:
+            data.append(
+                DataString(
+                    key=measurement.key,
+                    value=str(measurements[name]),
+                    unit=measurement.unit,
+                )
+            )
             continue
         try:
             number = to_number(measurements[name])

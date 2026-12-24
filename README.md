@@ -7,10 +7,10 @@ Programas de ordenador que acompañan a los [proyectos con micro:bit](https://gi
 Sube a [ThingSpeak](https://thingspeak.com) las medidas de la estación meteorológica. La micro:bit escribe por el puerto serie una línea JSON cada 20 segundos. **El formato es el mismo en todas las etapas**: la clave de cada medida es el nombre del campo de ThingSpeak al que va.
 
 ```json
-{"field1":20261224094200,"field2":21,"field3":1013,"field4":50,"field5":3.9}
+{"field1":"2026-12-24T09:42:00","field2":21,"field3":1013,"field4":50,"field5":3.9}
 ```
 
-El `field1` es la hora real de la medición, un número `AAAAMMDDhhmmss` (`20261224094200` es el 24/12/2026 a las 09:42:00): la escribe el programa de MakeCode en la línea, igual que las demás medidas. El programa no añade nada.
+El `field1` es la hora real de la medición, un **texto** ISO 8601 (`"2026-12-24T09:42:00"` es el 24/12/2026 a las 09:42:00): la escribe el programa de MakeCode en la línea, igual que las demás medidas. El programa no añade nada.
 
 ### La ventana: `estacion-thingspeak.exe`
 
@@ -32,8 +32,8 @@ Sirve un fichero con un objeto JSON por línea, como el que descarga la consola 
 
 ```json
 [
-{"field1":20261224094200,"field2":20,"field3":1013,"field4":50,"field5":3.9},
-{"field1":20261224094220,"field2":21,"field3":1012,"field4":52,"field5":3.9}
+{"field1":"2026-12-24T09:42:00","field2":20,"field3":1013,"field4":50,"field5":3.9},
+{"field1":"2026-12-24T09:42:20","field2":21,"field3":1012,"field4":52,"field5":3.9}
 ]
 ```
 
@@ -76,7 +76,7 @@ Se ignoran las líneas sin objeto JSON y lo que haya alrededor del objeto, así 
 
 | Campo | Clave de la línea | Dato |
 |---|---|---|
-| Field 1 | `field1` | Hora real de la medición, `AAAAMMDDhhmmss` (la escribe MakeCode) |
+| Field 1 | `field1` | Hora real de la medición, texto ISO 8601 (la escribe MakeCode) |
 | Field 2 | `field2` | Temperatura |
 | Field 3 | `field3` | Presión |
 | Field 4 | `field4` | Humedad |
