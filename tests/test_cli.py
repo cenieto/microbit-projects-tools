@@ -394,3 +394,31 @@ def test_puertos_says_so_when_there_are_no_ports(
 
     assert status == 1
     assert "No veo ningún puerto USB" in capsys.readouterr().out
+
+
+def test_run_until_stopped_or_end_of_file_ends_when_the_file_is_used_up(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('{"field2":21}\n')
+    reporter, lines, _ = make_reporter(TrafficMeter())
+    pipeline = cli.build_file_pipeline(
+        channel_id=7,
+        api_key="K",
+        file_path=path,
+        fields={2: "field2"},
+        reporter=reporter,
+        interval_s=0.01,
+        transport=httpx.MockTransport(FakeThingSpeak()),
+    )
+
+    asyncio.run(
+        asyncio.wait_for(
+            cli.run_until_stopped_or_end_of_file(
+                pipeline, reporter, stops_at_end_of_file=True
+            ),
+            timeout=10,
+        )
+    )
+
+    assert "No quedan líneas por enviar." in lines

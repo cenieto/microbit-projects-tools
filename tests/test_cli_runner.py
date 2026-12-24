@@ -133,3 +133,21 @@ def test_stop_ends_an_order_that_never_finishes(
 
     assert collected[-1][0] == "stopped"
     assert run.is_stopping
+
+
+def test_run_reports_stopped_even_if_a_process_left_behind_keeps_the_pipes_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    code_leaving_a_process_behind = (
+        "import subprocess, sys; "
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(6)']); "
+        "print('hecho')"
+    )
+    monkeypatch.setattr(cli_runner, "cli_program", lambda: [sys.executable, "-c"])
+    monkeypatch.setattr(cli_runner, "PUMP_JOIN_TIMEOUT_S", 0.3)
+    lines: queue.Queue[Line] = queue.Queue()
+
+    CliRun([code_leaving_a_process_behind], "K", lines).start()
+    collected = collect_lines_until_stopped(lines)
+
+    assert collected[-1] == ("stopped", 0)

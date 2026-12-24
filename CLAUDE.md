@@ -36,8 +36,9 @@ Una tubería (`pipeline.DataPipeline`) que, una vez por intervalo, pide datos a 
 - `traffic.py`: `CountingTransport` cuenta los bytes en el socket TCP, por debajo de TLS, así que incluye el *handshake*; cada envío abre su conexión. `ThingSpeakSender` lo usa si se le da un `TrafficMeter`. Usa atributos privados de `httpcore` (`AnyIOStream._stream`): si se sube `httpx`, `tests/test_traffic.py` lo avisa.
 - `ports.py`: busca el puerto de la micro:bit (identificadores USB 0D28:0204) para la pestaña USB y la orden `puertos`.
 - `readers/serial_port.py`: lee el puerto de la micro:bit; en cada llamada vacía el búfer y se queda con la última línea completa.
+- `cli_runner.py`: ejecuta la línea de órdenes para la ventana. En Windows `stop()` usa `taskkill /T` porque el `.exe` de la línea de órdenes arranca un segundo proceso, y espera pocos segundos a las últimas líneas para no dejar la ventana bloqueada.
 - `messages.py`: traduce errores y logs a mensajes para la ventana.
-- `cli.py`: línea de órdenes (`estacion-thingspeak fichero ...` y `usb ...`). Va dentro del `.exe` de la ventana como `estacion-thingspeak-cli.exe`.
+- `cli.py`: línea de órdenes (`estacion-thingspeak fichero ...` y `usb ...`). `fichero` termina solo al acabar el fichero (`run_until_stopped_or_end_of_file`); `usb` sigue hasta Ctrl+C. Va dentro del `.exe` de la ventana como `estacion-thingspeak-cli.exe`.
 - `readers/makecode_file.py`: lee un objeto JSON por línea (del primer `{` al último `}`), sigue el fichero si crece y acepta una lista JSON con un objeto por línea.
 - `main.py` + `settings.py` + `config.example.yaml`: la tubería montada desde YAML, para desarrollo.
 

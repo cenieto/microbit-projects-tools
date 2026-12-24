@@ -70,7 +70,7 @@ estacion-thingspeak puertos
 | `--intervalo` | (`fichero`) Segundos entre dos subidas: 20 por defecto, 15 como mínimo |
 | `--puerto` | (`usb`) Puerto de la micro:bit |
 
-`fichero` sube una línea por intervalo. No modifica el fichero. Cuando se acaba, escribe el resumen del consumo de datos y espera: si el fichero crece, sube también las líneas nuevas. `usb` mira el puerto cada segundo y sube la última línea que ha llegado. Los dos se paran con `Ctrl+C`. Los mensajes normales salen por la salida estándar y los problemas por la de errores.
+`fichero` sube una línea por intervalo. No modifica el fichero. Cuando se acaba, escribe el resumen del consumo de datos y termina. `usb` mira el puerto cada segundo y sube la última línea que ha llegado, hasta que se para con `Ctrl+C`. `fichero` también se puede parar con `Ctrl+C` antes de que acabe. Los mensajes normales salen por la salida estándar y los problemas por la de errores.
 
 Se ignoran las líneas sin objeto JSON y lo que haya alrededor del objeto, así que también vale una exportación CSV de la consola. Cada línea va a una entrada del canal:
 
@@ -96,7 +96,7 @@ El programa es una tubería (`DataPipeline`) que, una vez por intervalo, pide lo
 - `gui.py`: la ventana (tkinter), con las pestañas *Fichero* y *USB*. Ejecuta la línea de órdenes con `cli_runner.py` y enseña lo que escribe.
 - `cli_runner.py`: arranca la línea de órdenes en otro proceso y pasa a una cola cada línea que escribe.
 - `messages.py`: traduce lo que pasa (errores de red, líneas sin JSON...) a mensajes cortos para la ventana.
-- `cli.py`: la línea de órdenes (`fichero` y `usb`), que monta la tubería, cuenta el consumo y la ejecuta hasta `Ctrl+C`.
+- `cli.py`: la línea de órdenes (`fichero` y `usb`), que monta la tubería, cuenta el consumo y la ejecuta hasta que se acaba el fichero (`fichero`) o hasta `Ctrl+C`.
 
 La tubería también se puede montar desde un fichero YAML: copia [config.example.yaml](config.example.yaml) a `config.yaml` (git lo ignora) y ejecuta `python -m microbit_projects_tools.main`.
 

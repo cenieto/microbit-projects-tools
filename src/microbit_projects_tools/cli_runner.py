@@ -23,6 +23,10 @@ API_KEY_ENV = "THINGSPEAK_API_KEY"
 """The key goes to the order by the environment, not in its arguments, which other
 programs of the computer can see."""
 
+PUMP_JOIN_TIMEOUT_S = 2.0
+"""How long to wait for the last lines once the order has ended. A process left behind
+by the order could keep the pipes open for ever, and the window would never be freed."""
+
 Line = tuple[str, str | int | None]
 """(kind, value) put in the queue: "out" and "error" with a line of text, and "stopped"
 with the exit code of the order."""
@@ -142,7 +146,17 @@ class CliRun:
         """
         self.is_stopping = True
         with contextlib.suppress(OSError):
-            self.process.terminate()
+            if sys.platform == "win32":
+                # The .exe of the command line starts a second process of its own;
+                # terminate() would only end the first one and leave the pipes open.
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(self.process.pid)],
+                    check=False,
+                    capture_output=True,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            else:
+                self.process.terminate()
 
     def _pump(self, stream: IO[bytes] | None, kind: str) -> None:
         if stream is None:
@@ -155,5 +169,5 @@ class CliRun:
     def _wait(self) -> None:
         self.process.wait()
         for thread in self.threads:
-            thread.join()
+            thread.join(timeout=PUMP_JOIN_TIMEOUT_S)
         self.lines.put(("stopped", self.process.returncode))

@@ -18,6 +18,7 @@ are children of about 11 who follow the instructions of microbit-projects.
 
 import argparse
 import asyncio
+import contextlib
 import logging
 import os
 import sys
@@ -415,9 +416,41 @@ def tell_serial_ports() -> int:
     return 0 if len(microbits) == 1 else 1
 
 
+END_OF_FILE_CHECK_INTERVAL_S = 0.2
+"""How often to look whether the data file has been used up."""
+
+
+async def run_until_stopped_or_end_of_file(
+    pipeline: DataPipeline,
+    reporter: "ConsoleReporter",
+    stops_at_end_of_file: bool,
+) -> None:
+    """
+    Runs the pipeline until it is cancelled or, if asked, until the file is used up.
+
+    Args:
+        pipeline: The pipeline to run.
+        reporter: Tells when the file has no lines left (has_told_end_of_file).
+        stops_at_end_of_file: True for a data file, which is sent once and then the
+            program ends; False for the USB, which goes on until Ctrl+C.
+    """
+    pipeline_task = asyncio.create_task(pipeline.run())
+    try:
+        while not pipeline_task.done():
+            has_to_stop = stops_at_end_of_file and reporter.has_told_end_of_file
+            if has_to_stop:
+                return
+            await asyncio.sleep(END_OF_FILE_CHECK_INTERVAL_S)
+        pipeline_task.result()
+    finally:
+        pipeline_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await pipeline_task
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """
-    Runs the command line until Ctrl+C.
+    Runs the command line until Ctrl+C, or until the file is used up.
 
     Returns:
         The exit status: 0 after Ctrl+C, 1 if the port of the micro:bit cannot be
@@ -485,7 +518,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
 
     try:
-        asyncio.run(pipeline.run())
+        asyncio.run(
+            run_until_stopped_or_end_of_file(
+                pipeline, reporter, stops_at_end_of_file=is_file_command
+            )
+        )
     except KeyboardInterrupt:
         print("Parado.", flush=True)
         reporter.print_summary()
