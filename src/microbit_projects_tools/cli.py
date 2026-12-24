@@ -39,13 +39,8 @@ from microbit_projects_tools.traffic import BYTES_PER_MEGABYTE, TrafficMeter
 from microbit_projects_tools.upload import (
     DEFAULT_INTERVAL_S,
     MINIMUM_INTERVAL_S,
-    STATION_FIELDS,
-    UPLOAD_TIME,
-    UploadSettingsError,
     build_upload_pipeline,
     build_usb_pipeline,
-    check_fields,
-    field_labels,
     is_end_of_file,
     verify_data_file,
 )
@@ -70,18 +65,6 @@ def interval(text: str) -> float:
     return value
 
 
-def field_mapping(text: str) -> tuple[int, str]:
-    """
-    Parses --campo, e.g. "2=field2", into the field number and the variable.
-    """
-    number_text, separator, name = text.partition("=")
-    if not separator or not number_text.strip().isdigit():
-        raise argparse.ArgumentTypeError(
-            f"tiene que ser NÚMERO=VARIABLE, por ejemplo 2=field2, no {text!r}"
-        )
-    return int(number_text), name.strip()
-
-
 def add_shared_arguments(command: argparse.ArgumentParser) -> None:
     """
     Adds the arguments that "fichero" and "usb" have in common.
@@ -96,15 +79,6 @@ def add_shared_arguments(command: argparse.ArgumentParser) -> None:
         "--clave",
         help="clave de escritura del canal (Write API Key); si no se pone, se usa la "
         f"variable de entorno {API_KEY_ENV}",
-    )
-    command.add_argument(
-        "--campo",
-        type=field_mapping,
-        action="append",
-        metavar="NÚMERO=VARIABLE",
-        help="qué clave de la línea va en un campo, por ejemplo 2=field2; se puede "
-        "poner varias veces. Si no se pone ninguno, cada campo lee la clave con su "
-        "número (field1 va al Field 1, field2 al Field 2...)",
     )
 
 
@@ -188,7 +162,6 @@ class ConsoleReporter:
 
     def __init__(
         self,
-        names: dict[int, str],
         meter: TrafficMeter,
         seconds_between_messages: float | None = None,
         write: Callable[[str], None] | None = None,
@@ -197,7 +170,6 @@ class ConsoleReporter:
     ):
         """
         Args:
-            names: Maps each field number to its variable name.
             meter: Counts the bytes of the messages.
             seconds_between_messages: If known (a file is sent at a fixed interval),
                 the seconds between two messages, to tell the use per day. If None, it
@@ -206,7 +178,6 @@ class ConsoleReporter:
             write_problem: Writes a problem; the default is the standard error.
             clock: Seconds, to measure the time between messages.
         """
-        self.names = names
         self.meter = meter
         self.fixed_seconds_between_messages = seconds_between_messages
         self.write = write or (lambda text: print(text, flush=True))
@@ -235,7 +206,7 @@ class ConsoleReporter:
         Tells that ThingSpeak stored an update, and what it cost.
         """
         self.report_times.append(self.clock())
-        self.write(messages.describe_report(report, self.names, self.meter))
+        self.write(messages.describe_report(report, self.meter))
         if self.seconds_between_messages:
             daily = self.meter.estimate_daily_bytes(self.seconds_between_messages)
             self.write(
@@ -277,22 +248,10 @@ class ConsoleReporter:
             self.write(line)
 
 
-def station_fields(requested: list[tuple[int, str]] | None) -> dict[int, str]:
-    """
-    Returns the fields to upload: those asked with --campo, or the ones of the station.
-
-    Raises:
-        UploadSettingsError: If they are wrong.
-    """
-    fields = dict(requested) if requested else dict(STATION_FIELDS)
-    return check_fields(fields)
-
-
 def build_file_pipeline(
     channel_id: int,
     api_key: str,
     file_path: Path,
-    fields: dict[int, str],
     reporter: ConsoleReporter,
     interval_s: float = DEFAULT_INTERVAL_S,
     transport: httpx.AsyncBaseTransport | None = None,
@@ -304,7 +263,6 @@ def build_file_pipeline(
         channel_id: The ThingSpeak channel.
         api_key: The write API key of the channel.
         file_path: The file with the measurements.
-        fields: Maps each field number to a variable name; see upload.check_fields.
         reporter: Tells the user what happens.
         interval_s: Seconds between two uploads.
         transport: HTTP transport for ThingSpeak; tests pass an httpx.MockTransport.
@@ -317,7 +275,6 @@ def build_file_pipeline(
     return build_upload_pipeline(
         api_key=api_key,
         file_path=file_path,
-        fields=fields,
         interval_s=interval_s,
         channel_id=channel_id,
         transport=transport,
@@ -331,7 +288,6 @@ def build_serial_pipeline(
     channel_id: int,
     api_key: str,
     port: str,
-    fields: dict[int, str],
     reporter: ConsoleReporter,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> DataPipeline:
@@ -342,14 +298,12 @@ def build_serial_pipeline(
         channel_id: The ThingSpeak channel.
         api_key: The write API key of the channel.
         port: The serial port of the micro:bit, e.g. COM3.
-        fields: Maps each field number to a variable name; see upload.check_fields.
         reporter: Tells the user what happens.
         transport: HTTP transport for ThingSpeak; tests pass an httpx.MockTransport.
     """
     return build_usb_pipeline(
         api_key=api_key,
         port=port,
-        fields=fields,
         channel_id=channel_id,
         transport=transport,
         on_report=reporter.on_report,
@@ -369,12 +323,11 @@ def port_can_be_opened(port: str) -> bool:
     return True
 
 
-def tell_file_verification(file_path: Path, fields: dict[int, str]) -> None:
+def tell_file_verification(file_path: Path) -> None:
     """
     Checks the format of the file and tells the result.
     """
-    variables = [name for name in fields.values() if name != UPLOAD_TIME]
-    verification = verify_data_file(file_path, variables)
+    verification = verify_data_file(file_path)
     if verification.is_valid:
         print(
             f"El fichero está bien: {verification.line_count} líneas con datos.",
@@ -464,10 +417,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     api_key = arguments.clave or os.environ.get(API_KEY_ENV)
     if not api_key:
         parser.error(f"falta la clave: usa --clave o la variable {API_KEY_ENV}")
-    try:
-        fields = station_fields(arguments.campo)
-    except UploadSettingsError as error:
-        parser.error(str(error))
 
     is_file_command = arguments.command == "fichero"
     if is_file_command and not arguments.fichero.is_file():
@@ -475,18 +424,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     logging.basicConfig(level=logging.WARNING, handlers=[SpanishConsoleHandler()])
     reporter = ConsoleReporter(
-        names=field_labels(fields),
         meter=TrafficMeter(),
         seconds_between_messages=arguments.intervalo if is_file_command else None,
     )
 
     if is_file_command:
-        tell_file_verification(arguments.fichero, fields)
+        tell_file_verification(arguments.fichero)
         pipeline = build_file_pipeline(
             channel_id=arguments.canal,
             api_key=api_key,
             file_path=arguments.fichero,
-            fields=fields,
             reporter=reporter,
             interval_s=arguments.intervalo,
         )
@@ -508,7 +455,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             channel_id=arguments.canal,
             api_key=api_key,
             port=arguments.puerto,
-            fields=fields,
             reporter=reporter,
         )
         print(

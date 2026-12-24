@@ -1,4 +1,3 @@
-import argparse
 import asyncio
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -13,7 +12,6 @@ from microbit_projects_tools.readers import serial_port
 from microbit_projects_tools.readers.serial_port import SERIAL_PORT_KEY
 from microbit_projects_tools.senders.thingspeak import SendReport
 from microbit_projects_tools.traffic import TrafficMeter
-from microbit_projects_tools.upload import STATION_FIELDS, field_labels
 
 
 class FakeThingSpeak:
@@ -35,7 +33,6 @@ def make_reporter(
     lines: list[str] = []
     problems: list[str] = []
     reporter = cli.ConsoleReporter(
-        names=field_labels(STATION_FIELDS),
         meter=meter or TrafficMeter(),
         seconds_between_messages=20,
         write=lines.append,
@@ -57,7 +54,6 @@ def test_file_pipeline_posts_one_line_per_cycle(tmp_path: Path) -> None:
         channel_id=7,
         api_key="WRITEKEY",
         file_path=path,
-        fields=STATION_FIELDS,
         reporter=reporter,
         transport=httpx.MockTransport(server),
     )
@@ -69,13 +65,13 @@ def test_file_pipeline_posts_one_line_per_cycle(tmp_path: Path) -> None:
     first = server.forms[0]
     assert first == {
         "api_key": "WRITEKEY",
-        "field1": "100.0",
-        "field2": "21.0",
-        "field3": "1013.0",
-        "field4": "50.0",
+        "field1": "100",
+        "field2": "21",
+        "field3": "1013",
+        "field4": "50",
         "field5": "3.9",
     }
-    assert server.forms[1]["field2"] == "22.0"
+    assert server.forms[1]["field2"] == "22"
 
 
 def test_file_pipeline_tells_each_entry_with_the_answer_of_the_server(
@@ -88,14 +84,13 @@ def test_file_pipeline_tells_each_entry_with_the_answer_of_the_server(
         channel_id=7,
         api_key="K",
         file_path=path,
-        fields={2: "field2"},
         reporter=reporter,
         transport=httpx.MockTransport(FakeThingSpeak()),
     )
 
     asyncio.run(pipeline.run_cycle())
 
-    assert lines[0].startswith("Entrada 1 subida: temperatura=21 (HTTPS 200")
+    assert lines[0].startswith("Entrada 1 subida: field2=21 (HTTPS 200")
 
 
 def test_file_pipeline_tells_the_use_of_data_when_the_file_is_used_up(
@@ -109,7 +104,6 @@ def test_file_pipeline_tells_the_use_of_data_when_the_file_is_used_up(
         channel_id=7,
         api_key="K",
         file_path=path,
-        fields={2: "field2"},
         reporter=reporter,
         transport=httpx.MockTransport(FakeThingSpeak()),
     )
@@ -134,7 +128,6 @@ def test_the_use_of_data_is_told_only_once_when_the_file_stays_used_up(
         channel_id=7,
         api_key="K",
         file_path=path,
-        fields={2: "field2"},
         reporter=reporter,
         transport=httpx.MockTransport(FakeThingSpeak()),
     )
@@ -162,7 +155,6 @@ def test_reporter_measures_the_seconds_between_messages_when_they_are_not_fixed(
 ):
     ticks = iter([100.0, 130.0, 160.0])
     reporter = cli.ConsoleReporter(
-        names=field_labels(STATION_FIELDS),
         meter=TrafficMeter(sent_bytes=1, request_count=1),
         clock=lambda: next(ticks),
         write=lambda text: None,
@@ -200,7 +192,6 @@ def test_serial_pipeline_posts_only_when_a_line_arrived(
         channel_id=7,
         api_key="K",
         port="COM3",
-        fields={2: "field2"},
         reporter=reporter,
         transport=httpx.MockTransport(server),
     )
@@ -210,25 +201,8 @@ def test_serial_pipeline_posts_only_when_a_line_arrived(
     port.in_waiting = len(port.waiting)
     asyncio.run(pipeline.run_cycle())
 
-    assert [form["field2"] for form in server.forms] == ["23.0"]
-    assert lines[0].startswith("Entrada 1 subida: temperatura=23")
-
-
-def test_station_fields_default_to_the_fields_of_the_station() -> None:
-    assert cli.station_fields(None) == STATION_FIELDS
-
-
-def test_station_fields_use_the_ones_asked() -> None:
-    assert cli.station_fields([(1, "luz"), (2, "ruido")]) == {1: "luz", 2: "ruido"}
-
-
-def test_field_mapping_parses_number_and_variable() -> None:
-    assert cli.field_mapping("2=field2") == (2, "field2")
-
-
-def test_field_mapping_refuses_text_without_a_number() -> None:
-    with pytest.raises(argparse.ArgumentTypeError):
-        cli.field_mapping("field2")
+    assert [form["field2"] for form in server.forms] == ["23"]
+    assert lines[0].startswith("Entrada 1 subida: field2=23")
 
 
 def test_missing_key_is_refused(
@@ -309,7 +283,6 @@ def test_main_runs_until_ctrl_c(
     assert built["api_key"] == "ENVKEY"
     assert built["file_path"] == path
     assert built["interval_s"] == 20.0
-    assert built["fields"] == STATION_FIELDS
     assert capsys.readouterr().out.endswith("Parado.\n")
 
 
@@ -332,7 +305,7 @@ def test_file_command_tells_that_the_file_is_fine(
         '[\n{"field1":5,"field2":20,"field3":1,"field4":2,"field5":3},\n]\n'
     )
 
-    cli.tell_file_verification(path, STATION_FIELDS)
+    cli.tell_file_verification(path)
 
     assert "El fichero está bien: 1 líneas con datos." in capsys.readouterr().out
 
@@ -343,7 +316,7 @@ def test_file_command_warns_about_a_broken_line_on_the_error_output(
     path = tmp_path / "datos.json"
     path.write_text("[\n{temperatura:20}\n]\n")
 
-    cli.tell_file_verification(path, {2: "field2"})
+    cli.tell_file_verification(path)
 
     assert "Aviso: La línea 2" in capsys.readouterr().err
 
@@ -406,7 +379,6 @@ def test_run_until_stopped_or_end_of_file_ends_when_the_file_is_used_up(
         channel_id=7,
         api_key="K",
         file_path=path,
-        fields={2: "field2"},
         reporter=reporter,
         interval_s=0.01,
         transport=httpx.MockTransport(FakeThingSpeak()),

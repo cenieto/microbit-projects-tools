@@ -13,7 +13,6 @@ from microbit_projects_tools.cli_runner import CliRun, Line
 def test_file_arguments_build_the_order_fichero() -> None:
     arguments = cli_runner.file_arguments(
         channel_id=7,
-        fields={3: "presion", 2: "temperatura"},
         file_path=Path("datos.json"),
         interval_s=20.0,
     )
@@ -22,10 +21,6 @@ def test_file_arguments_build_the_order_fichero() -> None:
         "fichero",
         "--canal",
         "7",
-        "--campo",
-        "2=temperatura",
-        "--campo",
-        "3=presion",
         "--fichero",
         "datos.json",
         "--intervalo",
@@ -34,16 +29,12 @@ def test_file_arguments_build_the_order_fichero() -> None:
 
 
 def test_usb_arguments_build_the_order_usb() -> None:
-    arguments = cli_runner.usb_arguments(
-        channel_id=7, fields={2: "temperatura"}, port="COM3"
-    )
+    arguments = cli_runner.usb_arguments(channel_id=7, port="COM3")
 
     assert arguments == [
         "usb",
         "--canal",
         "7",
-        "--campo",
-        "2=temperatura",
         "--puerto",
         "COM3",
     ]

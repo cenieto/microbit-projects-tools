@@ -36,9 +36,6 @@ from microbit_projects_tools.ports import (
 from microbit_projects_tools.upload import (
     DEFAULT_INTERVAL_S,
     MINIMUM_INTERVAL_S,
-    STATION_FIELDS,
-    STATION_LABELS,
-    UPLOAD_TIME,
     UploadSettingsError,
     check_api_key,
     check_channel_id,
@@ -112,30 +109,13 @@ class App:
         show.grid(row=1, column=2, padx=(8, 0))
         self.inputs += [channel_entry, self.key_entry, show]
 
-        fields_box = ttk.LabelFrame(
-            frame, text="2. Qué guarda cada campo del canal", padding=8
-        )
-        fields_box.grid(row=1, column=0, sticky="ew", pady=(0, 8))
-        ttk.Label(
-            fields_box,
-            text="La línea de la micro:bit lleva en cada medida el nombre de su campo "
-            "(field1, field2...). El programa la sube al campo con ese número.",
-            wraplength=560,
-        ).grid(row=0, column=0, sticky="w", pady=(0, 4))
-        meaning = [
-            f"Field {number}: {label}" for number, label in STATION_LABELS.items()
-        ]
-        ttk.Label(fields_box, text="    ".join(meaning), wraplength=560).grid(
-            row=1, column=0, sticky="w"
-        )
-
         self.tabs = ttk.Notebook(frame)
-        self.tabs.grid(row=2, column=0, sticky="ew", pady=(0, 8))
+        self.tabs.grid(row=1, column=0, sticky="ew", pady=(0, 8))
         self._build_file_tab()
         self._build_usb_tab()
 
         buttons = ttk.Frame(frame)
-        buttons.grid(row=3, column=0, sticky="ew", pady=(0, 8))
+        buttons.grid(row=2, column=0, sticky="ew", pady=(0, 8))
         self.start_button = ttk.Button(
             buttons, text="▶  Empezar a enviar", command=self.start
         )
@@ -148,11 +128,11 @@ class App:
             side="right"
         )
 
-        frame.rowconfigure(4, weight=1)
+        frame.rowconfigure(3, weight=1)
         self.log = ScrolledText(
             frame, height=12, wrap="word", state="disabled", font="TkDefaultFont"
         )
-        self.log.grid(row=4, column=0, sticky="nsew")
+        self.log.grid(row=3, column=0, sticky="nsew")
         self.log.tag_configure("error", foreground="#b00020")
         self.log.tag_configure("ok", foreground="#1b5e20")
 
@@ -254,8 +234,7 @@ class App:
         """
         Checks the format of the chosen file and tells the result in the log.
         """
-        variables = [name for name in STATION_FIELDS.values() if name != UPLOAD_TIME]
-        verification = verify_data_file(Path(self.file_path.get()), variables)
+        verification = verify_data_file(Path(self.file_path.get()))
         if verification.is_valid:
             self.write(
                 f"El fichero está bien: {verification.line_count} líneas con datos.",

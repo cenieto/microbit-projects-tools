@@ -1,7 +1,7 @@
 """
 Reader of the lines that the micro:bit writes to its USB serial port.
 
-The micro:bit program writes one JSON object per line, as in makecode_file.py. Each
+The micro:bit program writes one JSON object per line, as in makecode_file.py, and the values become Data in the same way. Each
 call to get() takes everything that has arrived at the port since the last call, so the
 buffer of the port never grows, and keeps only the LAST complete line: if several
 arrived, the older ones are out of date. A line that is still arriving is kept for the
@@ -18,9 +18,8 @@ from pydantic import Field
 from microbit_projects_tools.models.data import Data, DataError
 from microbit_projects_tools.readers.abcs import ReaderAbstract, ReaderAbstractConfig
 from microbit_projects_tools.readers.makecode_file import (
-    MakeCodeMeasurement,
     extract_object,
-    measurements_to_data,
+    json_object_to_data,
 )
 
 log = logging.getLogger(__name__)
@@ -40,17 +39,11 @@ class SerialPortReaderConfig(ReaderAbstractConfig):
     reader_type: Literal["serial_port"] = "serial_port"
     port: str = Field(..., min_length=1, description="Name of the port, e.g. COM3.")
     baud_rate: int = Field(MICROBIT_BAUD_RATE, gt=0, description="Speed of the port.")
-    measurements: dict[str, MakeCodeMeasurement] = Field(
-        ...,
-        min_length=1,
-        description="Maps each name of the JSON object to the Data it becomes; other "
-        "names are ignored.",
-    )
 
 
 class SerialPortReader(ReaderAbstract[Data]):
     """
-    Reader that returns the measurements of the last line received at a serial port.
+    Reader that returns the values of the last line received at a serial port.
     """
 
     def __init__(self, config: SerialPortReaderConfig):
@@ -91,8 +84,8 @@ class SerialPortReader(ReaderAbstract[Data]):
         Takes everything that arrived at the port and returns the last line.
 
         Returns:
-            The measurements of the last complete line with a JSON object, see
-            measurements_to_data; an empty list if there is none. If the port cannot
+            The Data of the last complete line with a JSON object, see
+            json_object_to_data; an empty list if there is none. If the port cannot
             be read, a DataError with the key SERIAL_PORT_KEY; the port is closed, to
             open it again on the next call.
         """
@@ -101,10 +94,10 @@ class SerialPortReader(ReaderAbstract[Data]):
         except (serial.SerialException, OSError) as error:
             self.close()
             return [DataError.from_exception(SERIAL_PORT_KEY, error)]
-        measurements = self._take_last_object(text)
-        if measurements is None:
+        json_object = self._take_last_object(text)
+        if json_object is None:
             return []
-        return measurements_to_data(measurements, self.config.measurements)
+        return json_object_to_data(json_object)
 
     def _read_everything(self) -> str:
         """
@@ -123,7 +116,7 @@ class SerialPortReader(ReaderAbstract[Data]):
         """
         *complete_lines, self._pending_text = (self._pending_text + text).split("\n")
         for line in reversed(complete_lines):
-            measurements = extract_object(line)
-            if measurements is not None:
-                return measurements
+            json_object = extract_object(line)
+            if json_object is not None:
+                return json_object
         return None

@@ -171,7 +171,7 @@ def test_builds_identity_transformer() -> None:
 
 def test_builds_thingspeak_sender(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("THINGSPEAK_API_KEY", "WRITEKEY")
-    config = ThingSpeakSenderConfig(channel_id=1, fields={1: "t"})
+    config = ThingSpeakSenderConfig(channel_id=1)
 
     sender = build_sender(config)
 

@@ -1,11 +1,12 @@
 import logging
 import os
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Literal
 
 import httpx
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr
 
 from microbit_projects_tools.models.data import Data, DataError
 from microbit_projects_tools.senders.abcs import SenderAbstract, SenderAbstractConfig
@@ -13,7 +14,15 @@ from microbit_projects_tools.traffic import CountingTransport, TrafficMeter
 
 log = logging.getLogger(__name__)
 
-FieldNumber = Annotated[int, Field(ge=1, le=8)]
+FIELD_KEY = re.compile(r"field[1-8]")
+"""The keys of the data that ThingSpeak stores: a channel has fields 1 to 8."""
+
+
+def is_field_key(key: str) -> bool:
+    """
+    Tells whether the key of a Data is the name of a ThingSpeak field, field1 to field8.
+    """
+    return FIELD_KEY.fullmatch(key) is not None
 
 
 @dataclass(frozen=True)
@@ -50,12 +59,6 @@ class ThingSpeakSenderConfig(SenderAbstractConfig):
     channel_id: int | None = Field(
         None, description="ThingSpeak channel id, used only in the logs."
     )
-    fields: dict[FieldNumber, str] = Field(
-        ...,
-        min_length=1,
-        description="Maps each ThingSpeak field number (1-8) to the key of the data "
-        "sent in it.",
-    )
     api_key: SecretStr | None = Field(
         None,
         description="Write API key of the channel; overrides api_key_env.",
@@ -69,32 +72,14 @@ class ThingSpeakSenderConfig(SenderAbstractConfig):
         description="ThingSpeak update endpoint.",
     )
     timeout_s: float = Field(10.0, gt=0, description="Timeout of each request.")
-    required_any_of: list[str] = Field(
-        default_factory=list,
-        description="If not empty, an update is posted only if the data has at least "
-        "one of these keys; e.g. so that a timestamp alone is not posted.",
-    )
-
-    @field_validator("fields")
-    @classmethod
-    def _keys_are_unique(cls, fields: dict[int, str]) -> dict[int, str]:
-        """
-        Refuses a data key mapped to more than one field.
-        """
-        keys = list(fields.values())
-        duplicates = sorted({key for key in keys if keys.count(key) > 1})
-        if duplicates:
-            raise ValueError(f"keys mapped to more than one field: {duplicates}")
-        return fields
 
 
 class ThingSpeakSender(SenderAbstract):
     """
     Sender that posts the data of each cycle as one update of a ThingSpeak channel.
 
-    Only the data whose key is mapped in config.fields is sent; DataError items are
-    skipped. If no mapped data is left, or none of config.required_any_of, nothing is
-    posted.
+    The key of each Data is the ThingSpeak field it goes to (field1 to field8); other
+    keys and DataError items are skipped. If nothing is left, nothing is posted.
     """
 
     def __init__(
@@ -130,7 +115,6 @@ class ThingSpeakSender(SenderAbstract):
         self.on_entry = on_entry
         self.on_report = on_report
         self._api_key = self._resolve_api_key()
-        self._field_by_key = {key: number for number, key in config.fields.items()}
 
     def _resolve_api_key(self) -> SecretStr:
         """
@@ -148,16 +132,15 @@ class ThingSpeakSender(SenderAbstract):
 
     def payload(self, data: list[Data]) -> dict[str, str]:
         """
-        Returns the field values of the update, e.g. {"field1": "21.5"}.
+        Returns the field values of the update, e.g. {"field2": "21.5"}.
 
         If a key appears more than once in data, the last value is used.
         """
         values: dict[str, str] = {}
         for item in data:
-            number = self._field_by_key.get(item.key)
-            if number is None or isinstance(item, DataError):
+            if isinstance(item, DataError) or not is_field_key(item.key):
                 continue
-            values[f"field{number}"] = str(item.value)
+            values[item.key] = str(item.value)
         return values
 
     async def send(
@@ -165,7 +148,7 @@ class ThingSpeakSender(SenderAbstract):
         data: list[Data],
     ) -> None:
         """
-        Posts the mapped data as one update of the channel.
+        Posts the data of the fields as one update of the channel.
 
         Args:
             data: The data of the cycle.
@@ -178,10 +161,7 @@ class ThingSpeakSender(SenderAbstract):
         """
         fields = self.payload(data)
         if not fields:
-            log.debug("Channel %s: no mapped data to send", self.config.channel_id)
-            return
-        if not self._has_required_data(data):
-            log.debug("Channel %s: none of the required data", self.config.channel_id)
+            log.debug("Channel %s: no data of a field to send", self.config.channel_id)
             return
 
         # A new client per update: each one opens its own connection, as the micro:bit
@@ -212,14 +192,3 @@ class ThingSpeakSender(SenderAbstract):
                     scheme=response.url.scheme,
                 )
             )
-
-    def _has_required_data(self, data: list[Data]) -> bool:
-        """
-        Tells whether data has at least one valid item of config.required_any_of.
-        """
-        if not self.config.required_any_of:
-            return True
-        return any(
-            item.key in self.config.required_any_of and not isinstance(item, DataError)
-            for item in data
-        )

@@ -3,9 +3,11 @@ Reader for the file of serial lines that the MakeCode simulator downloads.
 
 The micro:bit program writes one JSON object per line, for example:
 
-    {"field2":21,"field3":1013,"field4":50,"field5":3.9}
+    {"field1":1798101720,"field2":21,"field3":1013,"field4":50,"field5":3.9}
 
-Each call to get() returns the measurements of the next line as DataFloat items. The
+Each call to get() returns the values of the next line as Data items, one per key of the
+object: a DataInteger for a whole number and a DataFloat for any other number, with the
+key as it is written in the line. The reader knows nothing of what the keys mean. The
 file is not modified: the reader remembers how far it has read, so it can also follow
 a file that keeps growing.
 
@@ -16,8 +18,8 @@ CSV export writes them, are accepted. Lines without an object are skipped.
 A JSON file with a list of objects, one per line, is read the same way:
 
     [
-    {"field2":21,"field3":1013,"field4":50,"field5":3.9},
-    {"field2":22,"field3":1012,"field4":51,"field5":3.9}
+    {"field1":1798101720,"field2":21,"field3":1013,"field4":50,"field5":3.9},
+    {"field1":1798101740,"field2":22,"field3":1012,"field4":51,"field5":3.9}
     ]
 
 The lines with only "[" or "]" are skipped without a warning.
@@ -30,9 +32,14 @@ import math
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
-from microbit_projects_tools.models.data import Data, DataError, DataFloat
+from microbit_projects_tools.models.data import (
+    Data,
+    DataError,
+    DataFloat,
+    DataInteger,
+)
 from microbit_projects_tools.readers.abcs import ReaderAbstract, ReaderAbstractConfig
 
 log = logging.getLogger(__name__)
@@ -42,28 +49,6 @@ SKIPPED_LINE_MESSAGE = "%s, line %d: no JSON object, skipped: %r"
 
 JSON_LIST_LINES = ("", "[", "]")
 """Lines skipped without a warning: empty, or the brackets of a JSON list."""
-
-
-class MakeCodeMeasurement(BaseModel):
-    """
-    How a name of the JSON object becomes a Data.
-    """
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    key: str = Field(..., description="Key of the Data built from the value.")
-    unit: str | None = Field(None, description="Unit of the Data built from the value.")
-
-
-DEFAULT_MEASUREMENTS: dict[str, MakeCodeMeasurement] = {
-    "field2": MakeCodeMeasurement(key="temperature", unit="C"),
-    "field3": MakeCodeMeasurement(key="pressure", unit="hPa"),
-    "field4": MakeCodeMeasurement(key="humidity_relative", unit="%"),
-    "field5": MakeCodeMeasurement(key="battery", unit="V"),
-}
-"""The keys written by the weather station of microbit-projects: the number of the
-ThingSpeak field that each value goes to. Field 1 is the real time of the measurement, as
-a Unix timestamp in seconds."""
 
 
 class MakeCodeFileReaderConfig(ReaderAbstractConfig):
@@ -76,17 +61,11 @@ class MakeCodeFileReaderConfig(ReaderAbstractConfig):
         ...,
         description="Path to the file downloaded from the MakeCode console.",
     )
-    measurements: dict[str, MakeCodeMeasurement] = Field(
-        default_factory=lambda: dict(DEFAULT_MEASUREMENTS),
-        min_length=1,
-        description="Maps each name of the JSON object to the Data it becomes; other "
-        "names are ignored.",
-    )
 
 
 class MakeCodeFileReader(ReaderAbstract[Data]):
     """
-    Reader that returns the measurements of one line of a MakeCode serial file per call.
+    Reader that returns the values of one line of a MakeCode serial file per call.
     """
 
     def __init__(
@@ -111,24 +90,17 @@ class MakeCodeFileReader(ReaderAbstract[Data]):
         Reads the next line that holds a JSON object.
 
         Returns:
-            One DataFloat per configured name found in the object, in the order of
-            config.measurements; a value that is not a number gives a DataError. An
-            empty list if there is no new line yet.
+            The Data of the next line, see json_object_to_data. An empty list if there
+            is no new line yet.
 
         Raises:
             FileNotFoundError: If the file does not exist.
         """
-        measurements = await asyncio.to_thread(self._next_object)
-        if measurements is None:
+        json_object = await asyncio.to_thread(self._next_object)
+        if json_object is None:
             log.debug("%s: no new lines", self.config.file_path)
             return []
-        return self.to_data(measurements)
-
-    def to_data(self, measurements: dict[str, Any]) -> list[Data]:
-        """
-        Turns the values of a JSON object into Data, following config.measurements.
-        """
-        return measurements_to_data(measurements, self.config.measurements)
+        return json_object_to_data(json_object)
 
     def _next_object(self) -> dict[str, Any] | None:
         """
@@ -148,14 +120,14 @@ class MakeCodeFileReader(ReaderAbstract[Data]):
             while raw_line := file.readline():
                 is_complete = raw_line.endswith(b"\n")
                 line = raw_line.decode("utf-8", errors="replace")
-                measurements = extract_object(line)
-                if measurements is None and not is_complete:
+                json_object = extract_object(line)
+                if json_object is None and not is_complete:
                     return None
 
                 self._offset += len(raw_line)
                 self._line_number += 1
-                if measurements is not None:
-                    return measurements
+                if json_object is not None:
+                    return json_object
                 if line.strip() not in JSON_LIST_LINES:
                     log.warning(
                         SKIPPED_LINE_MESSAGE,
@@ -166,31 +138,28 @@ class MakeCodeFileReader(ReaderAbstract[Data]):
         return None
 
 
-def measurements_to_data(
-    measurements: dict[str, Any], names: dict[str, MakeCodeMeasurement]
-) -> list[Data]:
+def json_object_to_data(json_object: dict[str, Any]) -> list[Data]:
     """
-    Turns the values of a JSON object into Data.
+    Turns the values of a JSON object into Data, one per key, in the order of the object.
 
     Args:
-        measurements: The JSON object of a line.
-        names: Maps each name of the object to the Data it becomes; other names are
-            ignored.
+        json_object: The JSON object of a line.
 
     Returns:
-        One DataFloat per name found in the object, in the order of names; a value
-        that is not a number gives a DataError.
+        A DataInteger for each whole number and a DataFloat for each other number; a
+        value that is not a number gives a DataError with the same key.
     """
     data: list[Data] = []
-    for name, measurement in names.items():
-        if name not in measurements:
-            continue
+    for key, value in json_object.items():
         try:
-            number = to_number(measurements[name])
+            number = to_number(value)
         except ValueError as error:
-            data.append(DataError.from_exception(measurement.key, error))
+            data.append(DataError.from_exception(key, error))
             continue
-        data.append(DataFloat(key=measurement.key, value=number, unit=measurement.unit))
+        if isinstance(number, int):
+            data.append(DataInteger(key=key, value=number))
+        else:
+            data.append(DataFloat(key=key, value=number))
     return data
 
 
@@ -218,22 +187,35 @@ def extract_object(line: str) -> dict[str, Any] | None:
     return None
 
 
-def to_number(value: Any) -> float:
+def to_number(value: Any) -> int | float:
     """
-    Returns the value as a float; numbers written as text, like "21.5", are accepted.
+    Returns the value as an int if it is a whole number and as a float otherwise;
+    numbers written as text, like "21.5", are accepted.
 
     Raises:
         ValueError: If the value is not a finite number (true and false are not
             numbers).
     """
-    number: float | None = None
-    if isinstance(value, int | float) and not isinstance(value, bool):
-        number = float(value)
-    elif isinstance(value, str):
-        try:
-            number = float(value)
-        except ValueError:
-            number = None
+    number: int | float | None = None
+    is_boolean = isinstance(value, bool)
+    if isinstance(value, str):
+        number = parse_number_text(value)
+    elif isinstance(value, int | float) and not is_boolean:
+        number = value
     if number is None or not math.isfinite(number):
         raise ValueError(f"not a number: {value!r}")
     return number
+
+
+def parse_number_text(text: str) -> int | float | None:
+    """
+    Returns the number written in the text, or None if it is not one.
+    """
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    try:
+        return float(text)
+    except ValueError:
+        return None

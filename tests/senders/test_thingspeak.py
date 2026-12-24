@@ -3,7 +3,6 @@ from urllib.parse import parse_qs
 
 import httpx
 import pytest
-from pydantic import ValidationError
 
 from microbit_projects_tools.models.data import (
     Data,
@@ -17,9 +16,8 @@ from microbit_projects_tools.senders.thingspeak import (
     ThingSpeakError,
     ThingSpeakSender,
     ThingSpeakSenderConfig,
+    is_field_key,
 )
-
-FIELDS = {1: "temperature", 2: "pressure", 3: "humidity"}
 
 
 class FakeThingSpeak:
@@ -40,7 +38,7 @@ class FakeThingSpeak:
 
 
 def make_sender(server: FakeThingSpeak, **config: object) -> ThingSpeakSender:
-    settings = {"channel_id": 1, "fields": FIELDS, "api_key": "WRITEKEY", **config}
+    settings = {"channel_id": 1, "api_key": "WRITEKEY", **config}
     return ThingSpeakSender(
         ThingSpeakSenderConfig.model_validate(settings),
         transport=httpx.MockTransport(server),
@@ -49,14 +47,14 @@ def make_sender(server: FakeThingSpeak, **config: object) -> ThingSpeakSender:
 
 def cycle() -> list[Data]:
     return [
-        DataFloat(key="temperature", value=21.5, unit="C"),
-        DataFloat(key="pressure", value=1013.2),
-        DataInteger(key="humidity", value=55),
+        DataFloat(key="field1", value=21.5),
+        DataFloat(key="field2", value=1013.2),
+        DataInteger(key="field3", value=55),
         DataString(key="letter", value="a"),
     ]
 
 
-def test_posts_mapped_fields_with_api_key() -> None:
+def test_posts_each_key_in_the_field_of_its_name_with_api_key() -> None:
     server = FakeThingSpeak()
 
     asyncio.run(make_sender(server).send(cycle()))
@@ -72,11 +70,11 @@ def test_posts_mapped_fields_with_api_key() -> None:
     }
 
 
-def test_data_error_and_unmapped_keys_are_skipped() -> None:
+def test_data_error_and_keys_that_are_not_a_field_are_skipped() -> None:
     server = FakeThingSpeak()
     data: list[Data] = [
-        DataError.from_exception("temperature", EOFError("empty")),
-        DataFloat(key="pressure", value=1013.2),
+        DataError.from_exception("field1", EOFError("empty")),
+        DataFloat(key="field2", value=1013.2),
         DataString(key="letter", value="a"),
     ]
 
@@ -85,7 +83,7 @@ def test_data_error_and_unmapped_keys_are_skipped() -> None:
     assert server.form() == {"api_key": "WRITEKEY", "field2": "1013.2"}
 
 
-def test_nothing_is_posted_without_mapped_data() -> None:
+def test_nothing_is_posted_without_data_of_a_field() -> None:
     server = FakeThingSpeak()
 
     asyncio.run(make_sender(server).send([DataString(key="letter", value="a")]))
@@ -125,75 +123,40 @@ def test_missing_api_key_raises(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_api_key_is_hidden_in_config() -> None:
-    config = ThingSpeakSenderConfig(channel_id=1, fields=FIELDS, api_key="WRITEKEY")  # type: ignore[arg-type]
+    config = ThingSpeakSenderConfig(channel_id=1, api_key="WRITEKEY")  # type: ignore[arg-type]
 
     assert "WRITEKEY" not in repr(config)
 
 
+@pytest.mark.parametrize("key", ["field1", "field4", "field8"])
+def test_is_field_key_accepts_field1_to_field8(key: str) -> None:
+    assert is_field_key(key)
+
+
 @pytest.mark.parametrize(
-    "fields",
-    [
-        pytest.param({}, id="empty"),
-        pytest.param({0: "t"}, id="field 0"),
-        pytest.param({9: "t"}, id="field 9"),
-        pytest.param({1: "t", 2: "t"}, id="key in two fields"),
-    ],
+    "key", ["field0", "field9", "field10", "Field1", "field", "temperature", "xfield1"]
 )
-def test_invalid_fields_rejected(fields: dict[int, str]) -> None:
-    with pytest.raises(ValidationError):
-        ThingSpeakSenderConfig(channel_id=1, fields=fields)
+def test_is_field_key_refuses_the_other_keys(key: str) -> None:
+    assert not is_field_key(key)
 
 
-def test_timestamp_is_sent_in_its_field() -> None:
+def test_whole_number_is_posted_without_decimals() -> None:
     server = FakeThingSpeak()
-    sender = make_sender(server, fields={1: "temperature", 4: "timestamp"})
-    data: list[Data] = [
-        DataFloat(key="temperature", value=21.5),
-        DataString(key="timestamp", value="2026-12-20T13:05:02+00:00"),
-    ]
 
-    asyncio.run(sender.send(data))
+    asyncio.run(make_sender(server).send([DataInteger(key="field1", value=1798101720)]))
 
-    assert server.form() == {
-        "api_key": "WRITEKEY",
-        "field1": "21.5",
-        "field4": "2026-12-20T13:05:02+00:00",
-    }
-
-
-def test_nothing_is_posted_without_required_data() -> None:
-    server = FakeThingSpeak()
-    sender = make_sender(server, required_any_of=["pressure", "humidity"])
-    data: list[Data] = [
-        DataFloat(key="temperature", value=21.5),
-        DataError.from_exception("pressure", EOFError("empty")),
-    ]
-
-    asyncio.run(sender.send(data))
-
-    assert server.requests == []
-
-
-def test_posted_with_one_of_the_required_data() -> None:
-    server = FakeThingSpeak()
-    sender = make_sender(server, required_any_of=["pressure", "humidity"])
-
-    asyncio.run(sender.send([DataFloat(key="pressure", value=1013.2)]))
-
-    assert server.form() == {"api_key": "WRITEKEY", "field2": "1013.2"}
+    assert server.form() == {"api_key": "WRITEKEY", "field1": "1798101720"}
 
 
 def test_on_entry_is_called_after_a_stored_update() -> None:
     entries: list[tuple[str, dict[str, str]]] = []
     sender = ThingSpeakSender(
-        ThingSpeakSenderConfig.model_validate(
-            {"channel_id": 1, "fields": FIELDS, "api_key": "WRITEKEY"}
-        ),
+        ThingSpeakSenderConfig.model_validate({"channel_id": 1, "api_key": "WRITEKEY"}),
         transport=httpx.MockTransport(FakeThingSpeak(body="42")),
         on_entry=lambda entry, fields: entries.append((entry, fields)),
     )
 
-    asyncio.run(sender.send([DataFloat(key="pressure", value=1013.2)]))
+    asyncio.run(sender.send([DataFloat(key="field2", value=1013.2)]))
 
     assert entries == [("42", {"field2": "1013.2"})]
 
@@ -202,9 +165,7 @@ def test_send_calls_on_report_with_the_status_and_the_scheme() -> None:
     reports: list[SendReport] = []
     server = FakeThingSpeak()
     sender = ThingSpeakSender(
-        ThingSpeakSenderConfig.model_validate(
-            {"channel_id": 1, "fields": FIELDS, "api_key": "WRITEKEY"}
-        ),
+        ThingSpeakSenderConfig.model_validate({"channel_id": 1, "api_key": "WRITEKEY"}),
         transport=httpx.MockTransport(server),
         on_report=reports.append,
     )
@@ -219,9 +180,7 @@ def test_send_calls_on_report_with_the_status_and_the_scheme() -> None:
 def test_send_does_not_call_on_report_when_thingspeak_stores_nothing() -> None:
     reports: list[SendReport] = []
     sender = ThingSpeakSender(
-        ThingSpeakSenderConfig.model_validate(
-            {"channel_id": 1, "fields": FIELDS, "api_key": "WRITEKEY"}
-        ),
+        ThingSpeakSenderConfig.model_validate({"channel_id": 1, "api_key": "WRITEKEY"}),
         transport=httpx.MockTransport(FakeThingSpeak(body="0")),
         on_report=reports.append,
     )

@@ -7,7 +7,6 @@ import serial
 
 from microbit_projects_tools.models.data import DataError
 from microbit_projects_tools.readers import serial_port
-from microbit_projects_tools.readers.makecode_file import MakeCodeMeasurement
 from microbit_projects_tools.readers.serial_port import (
     SERIAL_PORT_KEY,
     SerialPortReader,
@@ -49,14 +48,8 @@ def fake_port(monkeypatch: pytest.MonkeyPatch) -> FakeSerialPort:
 
 @pytest.fixture
 def reader(fake_port: FakeSerialPort) -> SerialPortReader:
-    """A reader of the temperature and the pressure, over the fake port."""
-    config = SerialPortReaderConfig(
-        port="COM3",
-        measurements={
-            "temperatura": MakeCodeMeasurement(key="temperatura"),
-            "presion": MakeCodeMeasurement(key="presion"),
-        },
-    )
+    """A reader over the fake port."""
+    config = SerialPortReaderConfig(port="COM3")
     return SerialPortReader(config)
 
 
@@ -74,8 +67,8 @@ def test_get_returns_the_measurements_of_the_line_that_arrived(
     data = asyncio.run(reader.get())
 
     assert [(item.key, item.value) for item in data] == [
-        ("temperatura", 20.0),
-        ("presion", 1013.0),
+        ("temperatura", 20),
+        ("presion", 1013),
     ]
 
 
@@ -137,9 +130,7 @@ def test_get_returns_an_error_item_when_the_port_fails(
         raise serial.SerialException("could not open port")
 
     monkeypatch.setattr(serial_port.serial, "Serial", refuse_to_open)
-    config = SerialPortReaderConfig(
-        port="COM9", measurements={"temperatura": MakeCodeMeasurement(key="t")}
-    )
+    config = SerialPortReaderConfig(port="COM9")
 
     data = asyncio.run(SerialPortReader(config).get())
 

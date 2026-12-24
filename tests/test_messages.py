@@ -9,7 +9,6 @@ from microbit_projects_tools.readers.makecode_file import SKIPPED_LINE_MESSAGE
 from microbit_projects_tools.readers.serial_port import SERIAL_PORT_KEY
 from microbit_projects_tools.senders.thingspeak import SendReport, ThingSpeakError
 from microbit_projects_tools.traffic import TrafficMeter
-from microbit_projects_tools.upload import UPLOAD_TIME
 
 
 def record(
@@ -77,15 +76,10 @@ def test_describe_data_errors() -> None:
 
 
 def test_describe_entry() -> None:
-    names = {1: UPLOAD_TIME, 2: "temperatura", 3: "presion"}
-    fields = {
-        "field1": "2026-12-22T10:00:00+00:00",
-        "field2": "21.0",
-        "field3": "1013.5",
-    }
+    fields = {"field1": "1798101720", "field2": "21.0", "field3": "1013.5"}
     assert (
-        messages.describe_entry("7", fields, names)
-        == "Entrada 7 subida: temperatura=21, presion=1013.5"
+        messages.describe_entry("7", fields)
+        == "Entrada 7 subida: field1=1798101720, field2=21, field3=1013.5"
     )
 
 
@@ -106,9 +100,9 @@ def test_describe_report_tells_the_values_and_the_answer_of_the_server() -> None
         entry="7", fields={"field2": "21.0"}, status_code=200, scheme="https"
     )
 
-    text = messages.describe_report(report, {2: "temperatura"})
+    text = messages.describe_report(report)
 
-    assert text == "Entrada 7 subida: temperatura=21 (HTTPS 200)"
+    assert text == "Entrada 7 subida: field2=21 (HTTPS 200)"
 
 
 def test_describe_report_tells_what_the_message_used_and_the_totals() -> None:
@@ -117,7 +111,7 @@ def test_describe_report_tells_what_the_message_used_and_the_totals() -> None:
     )
     meter = TrafficMeter(sent_bytes=2000, received_bytes=3000, request_count=1)
 
-    text = messages.describe_report(report, {2: "temperatura"}, meter)
+    text = messages.describe_report(report, meter)
 
     assert "este mensaje ha gastado 5,00 KB" in text
     assert "media 5,00 KB por mensaje" in text

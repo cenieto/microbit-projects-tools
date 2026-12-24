@@ -5,20 +5,16 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 
-from microbit_projects_tools.models.data import Data, DataFloat, DataString
+from microbit_projects_tools.models.data import Data, DataFloat
 from microbit_projects_tools.senders.thingspeak import SendReport
 from microbit_projects_tools.upload import (
-    STATION_FIELDS,
-    UPLOAD_TIME,
     UploadSettingsError,
     build_upload_pipeline,
     build_usb_pipeline,
     check_api_key,
     check_channel_id,
-    check_fields,
     check_file,
     check_interval,
-    field_labels,
     is_end_of_file,
     verify_data_file,
 )
@@ -36,16 +32,19 @@ class FakeThingSpeak:
         return httpx.Response(200, text=str(len(self.forms)))
 
 
-def test_fields_are_mapped_to_the_variables_of_the_file(tmp_path: Path) -> None:
+def test_every_key_that_is_a_field_of_the_line_is_posted_to_that_field(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "prueba.json"
-    path.write_text('[\n{"luz":120,"ruido":3,"otra":1},\n{"luz":130,"ruido":4}\n]\n')
+    path.write_text(
+        '[\n{"field1":1798101720,"field3":120,"otra":1},\n{"field3":130.5}\n]\n'
+    )
     server = FakeThingSpeak()
     entries: list[str] = []
     cycles: list[list[Data]] = []
     pipeline = build_upload_pipeline(
         api_key=" CLAVE ",
         file_path=path,
-        fields={1: "ruido", 3: "luz", 7: UPLOAD_TIME, 8: ""},
         transport=httpx.MockTransport(server),
         on_entry=lambda entry, fields: entries.append(entry),
         on_data=cycles.append,
@@ -54,25 +53,24 @@ def test_fields_are_mapped_to_the_variables_of_the_file(tmp_path: Path) -> None:
     for _ in range(3):
         asyncio.run(pipeline.run_cycle())
 
-    assert len(server.forms) == 2
-    first = server.forms[0]
-    assert first.pop("field7").endswith("+00:00")
-    assert first == {"api_key": "CLAVE", "field1": "3.0", "field3": "120.0"}
-    assert server.forms[1]["field3"] == "130.0"
+    assert server.forms == [
+        {"api_key": "CLAVE", "field1": "1798101720", "field3": "120"},
+        {"api_key": "CLAVE", "field3": "130.5"},
+    ]
     assert entries == ["1", "2"]
     assert [is_end_of_file(data) for data in cycles] == [False, False, True]
 
 
-def test_station_fields_without_upload_time(tmp_path: Path) -> None:
+def test_whole_numbers_are_posted_without_decimals_and_the_others_as_they_are(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "datos.txt"
-    path.write_text('{"field2":21,"field3":1013,"field4":50,"field5":3.9}\n')
+    path.write_text(
+        '{"field1":1798101720,"field2":21,"field3":1013,"field4":50,"field5":3.9}\n'
+    )
     server = FakeThingSpeak()
-    fields = {n: name for n, name in STATION_FIELDS.items() if name != UPLOAD_TIME}
     pipeline = build_upload_pipeline(
-        api_key="K",
-        file_path=path,
-        fields=fields,
-        transport=httpx.MockTransport(server),
+        api_key="K", file_path=path, transport=httpx.MockTransport(server)
     )
 
     asyncio.run(pipeline.run_cycle())
@@ -80,35 +78,13 @@ def test_station_fields_without_upload_time(tmp_path: Path) -> None:
     assert server.forms == [
         {
             "api_key": "K",
-            "field2": "21.0",
-            "field3": "1013.0",
-            "field4": "50.0",
+            "field1": "1798101720",
+            "field2": "21",
+            "field3": "1013",
+            "field4": "50",
             "field5": "3.9",
         }
     ]
-
-
-@pytest.mark.parametrize(
-    ("fields", "message"),
-    [
-        ({1: "temperatura", 2: "temperatura"}, "dos campos"),
-        ({1: UPLOAD_TIME}, "algún campo"),
-        ({1: "", 2: "  "}, "algún campo"),
-        ({1: "presión"}, "sin tilde"),
-        ({1: "mi dato"}, "sin espacios"),
-        ({9: "temperatura"}, "del 1 al 8"),
-    ],
-)
-def test_wrong_fields_are_refused(fields: dict[int, str], message: str) -> None:
-    with pytest.raises(UploadSettingsError, match=message):
-        check_fields(fields)
-
-
-def test_check_fields_drops_the_empty_ones() -> None:
-    assert check_fields({2: " presion ", 1: "", 5: UPLOAD_TIME}) == {
-        2: "presion",
-        5: UPLOAD_TIME,
-    }
 
 
 @pytest.mark.parametrize(
@@ -140,11 +116,12 @@ def test_check_file(tmp_path: Path) -> None:
         check_file(tmp_path / "no-existe.json")
 
 
-def test_is_end_of_file() -> None:
-    time = DataString(key=UPLOAD_TIME, value="2026-12-22T10:00:00+00:00")
+def test_is_end_of_file_when_the_cycle_has_no_data() -> None:
     assert is_end_of_file([])
-    assert is_end_of_file([time])
-    assert not is_end_of_file([time, DataFloat(key="luz", value=1)])
+
+
+def test_is_not_end_of_file_when_the_cycle_has_data() -> None:
+    assert not is_end_of_file([DataFloat(key="field2", value=1)])
 
 
 def write_lines(tmp_path: Path, text: str) -> Path:
@@ -157,25 +134,25 @@ def write_lines(tmp_path: Path, text: str) -> Path:
 def test_verify_data_file_accepts_a_json_list_of_objects(tmp_path: Path) -> None:
     path = write_lines(
         tmp_path,
-        '[\n{"temperatura":20,"humedad":50},\n{"temperatura":21,"humedad":51}\n]\n',
+        '[\n{"field2":20,"field4":50},\n{"field2":21,"field4":51}\n]\n',
     )
 
-    result = verify_data_file(path, ["temperatura", "humedad"])
+    result = verify_data_file(path)
 
     assert result.is_valid
     assert result.line_count == 2
 
 
 def test_verify_data_file_accepts_one_object_per_line(tmp_path: Path) -> None:
-    path = write_lines(tmp_path, '{"temperatura":20}\n{"temperatura":21}\n')
+    path = write_lines(tmp_path, '{"field2":20}\n{"field2":21}\n')
 
-    assert verify_data_file(path, ["temperatura"]).is_valid
+    assert verify_data_file(path).is_valid
 
 
 def test_verify_data_file_reports_the_line_that_is_not_json(tmp_path: Path) -> None:
-    path = write_lines(tmp_path, '{"temperatura":20}\n{temperatura:21}\n')
+    path = write_lines(tmp_path, '{"field2":20}\n{field2:21}\n')
 
-    result = verify_data_file(path, ["temperatura"])
+    result = verify_data_file(path)
 
     assert not result.is_valid
     assert "línea 2" in result.problems[0]
@@ -184,38 +161,50 @@ def test_verify_data_file_reports_the_line_that_is_not_json(tmp_path: Path) -> N
 def test_verify_data_file_reports_a_value_that_is_not_a_number(
     tmp_path: Path,
 ) -> None:
-    path = write_lines(tmp_path, '{"temperatura":"mucha"}\n')
+    path = write_lines(tmp_path, '{"field2":"mucha"}\n')
 
-    result = verify_data_file(path, ["temperatura"])
+    result = verify_data_file(path)
 
     assert "no es un número" in result.problems[0]
 
 
-def test_verify_data_file_reports_a_variable_that_no_line_has(tmp_path: Path) -> None:
-    path = write_lines(tmp_path, '{"temperatura":20}\n')
+def test_verify_data_file_reports_a_key_that_is_not_a_field_only_once(
+    tmp_path: Path,
+) -> None:
+    path = write_lines(tmp_path, '{"temperatura":20}\n{"temperatura":21}\n')
 
-    result = verify_data_file(path, ["temperatura", "humedad"])
+    result = verify_data_file(path)
 
-    assert result.problems == ["Ninguna línea tiene la variable humedad."]
+    assert len(result.problems) == 1
+    assert "'temperatura' no es un campo" in result.problems[0]
+
+
+@pytest.mark.parametrize("key", ["field0", "field9", "Field2", "field"])
+def test_verify_data_file_refuses_the_keys_that_are_not_field1_to_field8(
+    tmp_path: Path, key: str
+) -> None:
+    result = verify_data_file(write_lines(tmp_path, f'{{"{key}":1}}\n'))
+
+    assert not result.is_valid
 
 
 def test_verify_data_file_reports_an_empty_file(tmp_path: Path) -> None:
-    result = verify_data_file(write_lines(tmp_path, ""), ["temperatura"])
+    result = verify_data_file(write_lines(tmp_path, ""))
 
     assert not result.is_valid
 
 
 def test_verify_data_file_reports_a_file_that_cannot_be_read(tmp_path: Path) -> None:
-    result = verify_data_file(tmp_path / "no-existe.json", ["temperatura"])
+    result = verify_data_file(tmp_path / "no-existe.json")
 
     assert "No puedo leer" in result.problems[0]
 
 
 def test_verify_data_file_does_not_modify_the_file(tmp_path: Path) -> None:
-    text = '[\n{"temperatura":20},\n]\n'
+    text = '[\n{"field2":20},\n]\n'
     path = write_lines(tmp_path, text)
 
-    verify_data_file(path, ["temperatura"])
+    verify_data_file(path)
 
     assert path.read_text() == text
 
@@ -232,18 +221,17 @@ def test_check_channel_id_refuses_what_is_not_a_channel_number(text: str) -> Non
 
 def test_build_usb_pipeline_refuses_an_empty_port() -> None:
     with pytest.raises(UploadSettingsError, match="puerto"):
-        build_usb_pipeline(api_key="K", port=" ", fields=STATION_FIELDS)
+        build_usb_pipeline(api_key="K", port=" ")
 
 
 def test_file_pipeline_counts_the_bytes_with_the_meter_and_reports_the_status(
     tmp_path: Path,
 ) -> None:
-    path = write_lines(tmp_path, '{"temperatura":20}\n')
+    path = write_lines(tmp_path, '{"field2":20}\n')
     reports: list[SendReport] = []
     pipeline = build_upload_pipeline(
         api_key="K",
         file_path=path,
-        fields={2: "temperatura"},
         transport=httpx.MockTransport(FakeThingSpeak()),
         on_report=reports.append,
     )
@@ -251,29 +239,3 @@ def test_file_pipeline_counts_the_bytes_with_the_meter_and_reports_the_status(
     asyncio.run(pipeline.run_cycle())
 
     assert [(report.entry, report.status_code) for report in reports] == [("1", 200)]
-
-
-def test_station_fields_read_the_key_with_the_number_of_each_field() -> None:
-    assert STATION_FIELDS == {
-        1: "field1",
-        2: "field2",
-        3: "field3",
-        4: "field4",
-        5: "field5",
-    }
-
-
-def test_field_labels_name_what_each_field_of_the_station_measures() -> None:
-    labels = field_labels(STATION_FIELDS)
-
-    assert [labels[number] for number in (1, 2, 3, 4, 5)] == [
-        "hora",
-        "temperatura",
-        "presion",
-        "humedad",
-        "bateria",
-    ]
-
-
-def test_field_labels_keep_the_name_of_a_key_that_is_not_the_one_of_its_field() -> None:
-    assert field_labels({2: "luz"}) == {2: "luz"}

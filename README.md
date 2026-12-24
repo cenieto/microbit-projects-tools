@@ -4,7 +4,7 @@ Programas de ordenador que acompañan a los [proyectos con micro:bit](https://gi
 
 ## `estacion-thingspeak`
 
-Sube a [ThingSpeak](https://thingspeak.com) las medidas de la estación meteorológica. La micro:bit escribe por el puerto serie una línea JSON cada 20 segundos. **El formato es el mismo en todas las etapas**: la clave de cada medida es el nombre del campo de ThingSpeak al que va.
+Sube a [ThingSpeak](https://thingspeak.com) las medidas de la estación meteorológica. La micro:bit escribe por el puerto serie una línea JSON cada 20 segundos. **El formato es el mismo en todas las etapas**: la clave de cada medida es el nombre del campo de ThingSpeak al que va (`field1`..`field8`). El programa no sabe qué mide cada campo: lee los números de la línea y sube cada uno al campo de su clave.
 
 ```json
 {"field1":1798101720,"field2":21,"field3":1013,"field4":50,"field5":3.9}
@@ -17,8 +17,7 @@ El `field1` es la hora real de la medición, un timestamp Unix en segundos, UTC 
 En Windows, el programa es una ventana (`estacion-thingspeak.exe`, sin instalar nada) en la que se escribe:
 
 1. El **número del canal** (*Channel ID*) y la **clave de escritura** (*Write API Key*).
-2. Qué guarda cada campo: la ventana lo explica y no hay que cambiar nada. `field1` va al Field 1 (la hora de la medición), `field2` al Field 2, y así.
-3. De dónde vienen los datos, en una de las dos pestañas:
+2. De dónde vienen los datos, en una de las dos pestañas:
     - **Fichero**: los **segundos entre envíos** (20 por defecto, 15 como mínimo, que es lo que acepta ThingSpeak gratis) y el **fichero de datos**, que se elige con el ratón. Al elegirlo, la ventana comprueba su formato y dice si está bien.
     - **USB**: el **puerto** de la micro:bit (por ejemplo `COM3`). **Buscar puertos** lo detecta solo: reconoce la micro:bit por sus identificadores USB (0D28:0204) y la deja elegida. El programa mira el cable cada segundo, coge todo lo que ha llegado y sube solo la última línea. Si no ha llegado nada, no sube nada.
 
@@ -65,7 +64,6 @@ estacion-thingspeak puertos
 |---|---|
 | `--canal` | Número del canal de ThingSpeak (*Channel ID*) |
 | `--clave` | Clave de escritura (*Write API Key*). Si no se pone, se lee de la variable de entorno `THINGSPEAK_API_KEY` |
-| `--campo` | Qué clave de la línea va en un campo, por ejemplo `--campo 2=luz`; se puede repetir. Si no se pone ninguno, cada campo lee la clave con su número (`field1` va al Field 1, `field2` al Field 2...) |
 | `--fichero` | (`fichero`) Fichero de datos |
 | `--intervalo` | (`fichero`) Segundos entre dos subidas: 20 por defecto, 15 como mínimo |
 | `--puerto` | (`usb`) Puerto de la micro:bit |
@@ -92,7 +90,7 @@ El programa es una tubería (`DataPipeline`) que, una vez por intervalo, pide lo
 - `readers/timestamp.py`: la hora de la subida.
 - `senders/thingspeak.py`: `ThingSpeakSender` sube los datos al canal con su clave de escritura.
 - `traffic.py`: cuenta los bytes de la conexión, con el *handshake*, y calcula el consumo por mensaje y al día.
-- `upload.py`: monta la tubería de subida a partir del mapeo de campos a variables y comprueba lo que escribe el usuario. La usan la ventana y la línea de órdenes.
+- `upload.py`: monta la tubería de subida y comprueba lo que escribe el usuario (y el fichero de datos: claves `field1`..`field8` y valores numéricos). La usan la ventana y la línea de órdenes.
 - `gui.py`: la ventana (tkinter), con las pestañas *Fichero* y *USB*. Ejecuta la línea de órdenes con `cli_runner.py` y enseña lo que escribe.
 - `cli_runner.py`: arranca la línea de órdenes en otro proceso y pasa a una cola cada línea que escribe.
 - `messages.py`: traduce lo que pasa (errores de red, líneas sin JSON...) a mensajes cortos para la ventana.

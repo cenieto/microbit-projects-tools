@@ -1,8 +1,7 @@
 # Copy to config.yaml (ignored by git) and run: python -m microbit_projects_tools.main
 # The write API key is read from the THINGSPEAK_API_KEY environment variable.
+# The keys of each line of the file are the ThingSpeak fields: field1 ... field8.
 readers:
-  - reader_type: timestamp
-    key: timestamp
   - reader_type: makecode_file
     file_path: datos.txt
 
@@ -10,13 +9,6 @@ senders:
   - sender_type: screen
   - sender_type: thingspeak
     channel_id: 1234567
-    fields:
-      1: timestamp
-      2: temperature
-      3: pressure
-      4: humidity_relative
-      5: battery
-    required_any_of: [temperature, pressure, humidity_relative, battery]
 
 pipeline:
   interval_s: 20.0

@@ -267,9 +267,6 @@ readers: []
 senders:
   - sender_type: thingspeak
     channel_id: 3624856
-    fields:
-      1: temperature
-      2: pressure
 """,
     )
 
@@ -277,5 +274,4 @@ senders:
 
     assert isinstance(sender, ThingSpeakSenderConfig)
     assert sender.channel_id == 3624856
-    assert sender.fields == {1: "temperature", 2: "pressure"}
     assert sender.api_key is None

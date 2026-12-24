@@ -19,7 +19,6 @@ from microbit_projects_tools.traffic import (
     BYTES_PER_MEGABYTE,
     TrafficMeter,
 )
-from microbit_projects_tools.upload import UPLOAD_TIME
 
 FILE_READER_KEY = "makecode_file"
 """Key of the DataError given when the data file cannot be read."""
@@ -79,39 +78,33 @@ def describe_data_errors(data: list[Data]) -> list[str]:
                 "No puedo leer el puerto de la micro:bit. Comprueba el cable y cierra "
                 "MakeCode en el navegador, que puede estar usándolo."
             )
-        elif item.key != UPLOAD_TIME:
+        else:
             messages.append(f"El valor de {item.key} no es un número: me lo salto.")
     return messages
 
 
-def describe_entry(
-    entry: str, fields: Mapping[str, str], names: Mapping[int, str]
-) -> str:
+def describe_entry(entry: str, fields: Mapping[str, str]) -> str:
     """
-    Returns the message for an update stored by ThingSpeak, with the name of each value.
+    Returns the message for an update stored by ThingSpeak, with the value of each field.
 
     Args:
         entry: The entry number ThingSpeak gave the update.
         fields: The fields sent, e.g. {"field2": "21.0"}.
-        names: Maps each field number to its variable name.
     """
-    parts = []
-    for field, value in fields.items():
-        number = int(field.removeprefix("field"))
-        name = names.get(number, field)
-        if name != UPLOAD_TIME:
-            parts.append(f"{name}={short_number(value)}")
+    parts = [f"{field}={short_number(value)}" for field, value in fields.items()]
     return f"Entrada {entry} subida: " + ", ".join(parts)
 
 
 def short_number(value: str) -> str:
     """
     Returns a number without needless decimals, e.g. "21" for "21.0"; other text as is.
+    Whole numbers are not changed, however long: a Unix timestamp stays 1798101720.
     """
     try:
-        return f"{float(value):g}"
+        number = float(value)
     except ValueError:
         return value
+    return f"{number:.15g}" if number.is_integer() else f"{number:g}"
 
 
 def format_number(value: float, decimals: int) -> str:
@@ -134,20 +127,17 @@ def format_bytes(byte_count: float) -> str:
     return f"{byte_count:.0f} bytes"
 
 
-def describe_report(
-    report: SendReport, names: Mapping[int, str], meter: TrafficMeter | None = None
-) -> str:
+def describe_report(report: SendReport, meter: TrafficMeter | None = None) -> str:
     """
     Returns the message for an update stored by ThingSpeak: the values, the answer
     of the server and, if a meter is given, what this message used and the totals.
 
     Args:
         report: What ThingSpeak answered.
-        names: Maps each field number to its variable name.
         meter: Counts the bytes of the updates; this call takes the bytes used since
             the last one.
     """
-    text = describe_entry(report.entry, report.fields, names)
+    text = describe_entry(report.entry, report.fields)
     text += f" ({report.scheme.upper()} {report.status_code}"
     if meter is not None:
         used = meter.take_bytes_since_last_report()
