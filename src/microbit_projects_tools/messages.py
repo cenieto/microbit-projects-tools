@@ -7,12 +7,11 @@ without the technical details of the logs.
 
 import logging
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import cast
 
 import httpx
 
 from microbit_projects_tools.models.data import Data, DataError
-from microbit_projects_tools.readers.json_file import SKIPPED_LINE_MESSAGE
 from microbit_projects_tools.readers.serial_port import SERIAL_PORT_KEY
 from microbit_projects_tools.senders.thingspeak import SendReport, ThingSpeakError
 from microbit_projects_tools.traffic import (
@@ -59,20 +58,11 @@ def describe_record(record: logging.LogRecord) -> str | None:
     is_below_warning = record.levelno < logging.WARNING
     exception_of_record = record.exc_info[1] if record.exc_info else None
     has_exception = exception_of_record is not None
-    is_skipped_line = record.msg == SKIPPED_LINE_MESSAGE and isinstance(
-        record.args, tuple
-    )
-    is_file_shortened = "got shorter" in message_text
     is_cycle_overrun = "longer than interval_s" in message_text
     if is_below_warning:
         return None
     if has_exception:
         return describe_error(cast(BaseException, exception_of_record))
-    if is_skipped_line:
-        line_number = cast(tuple[Any, ...], record.args)[1]
-        return f"La línea {line_number} del fichero no tiene datos JSON: me la salto."
-    if is_file_shortened:
-        return "El fichero ha cambiado: lo leo otra vez desde el principio."
     if is_cycle_overrun:
         return None
     return record.getMessage()

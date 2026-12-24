@@ -1,37 +1,41 @@
 """
-Reader for a file with one JSON object per line, e.g. the serial lines that the MakeCode
+Reader for a file of measurements written in JSON, such as the ones that the MakeCode
 simulator downloads.
 
-The micro:bit program writes one JSON object per line, for example:
+The file is complete when the program starts: it is read once and it is not followed
+if it grows. It must be valid JSON, in one of these two forms:
 
-    {"field1":1798101720,"field2":21,"field3":1013,"field4":50,"field5":3.9}
+* A JSON list of objects, as in a file of its own:
 
-Each call to get() returns the values of the next line as Data items, one per key of the
-object: a DataInteger for a whole number and a DataFloat for any other number, with the
-key as it is written in the line. The reader knows nothing of what the keys mean. The
-file is not modified: the reader remembers how far it has read, so it can also follow
-a file that keeps growing.
+      [
+      {"field1":1798101720,"field2":21,"field3":1013,"field4":50,"field5":3.9},
+      {"field1":1798101740,"field2":22,"field3":1012,"field4":51,"field5":3.9}
+      ]
 
-The line does not have to be clean: the JSON object is taken from the first "{" to the
-last "}", so a timestamp or other text around it is ignored, and doubled quotes, as a
-CSV export writes them, are accepted. Lines without an object are skipped.
+* JSON objects one after another, separated only by white space, as the MakeCode
+  console writes them (usually one per line, but the lines do not matter):
 
-A JSON file with a list of objects, one per line, is read the same way:
+      {"field1":1798101720,"field2":21,"field3":1013,"field4":50,"field5":3.9}
+      {"field1":1798101740,"field2":22,"field3":1012,"field4":51,"field5":3.9}
 
-    [
-    {"field1":1798101720,"field2":21,"field3":1013,"field4":50,"field5":3.9},
-    {"field1":1798101740,"field2":22,"field3":1012,"field4":51,"field5":3.9}
-    ]
+Nothing else is accepted: text around an object, doubled quotes as a CSV
+export writes them, a trailing comma... all raise a JsonFileFormatError that says where
+the problem is, so the file is fixed instead of guessed.
 
-The lines with only "[" or "]" are skipped without a warning.
+The reader goes over the objects of the file, not over its lines. Each call to get()
+returns the values of the next object as Data items, one per key: a
+DataInteger for a whole number and a DataFloat for any other number, with the key as it
+is written. The reader knows nothing of what the keys mean. When every object has been
+returned, get() returns an empty list. The file is not modified.
 """
 
 import asyncio
 import json
 import logging
 import math
+from collections import deque
 from pathlib import Path
-from typing import Any, BinaryIO, Literal, cast
+from typing import Any, Literal, cast
 
 from pydantic import Field
 
@@ -45,11 +49,21 @@ from microbit_projects_tools.readers.abcs import ReaderAbstract, ReaderAbstractC
 
 log = logging.getLogger(__name__)
 
-SKIPPED_LINE_MESSAGE = "%s, line %d: no JSON object, skipped: %r"
-"""Logged, with the path, the line number and the line, for a line without an object."""
 
-JSON_LIST_LINES = ("", "[", "]")
-"""Lines skipped without a warning: empty, or the brackets of a JSON list."""
+class JsonFileFormatError(ValueError):
+    """
+    The file is not valid JSON in one of the forms the reader accepts.
+    """
+
+    def __init__(self, message: str, line_number: int | None = None):
+        """
+        Args:
+            message: What is wrong, in English.
+            line_number: The line of the file where it is wrong, starting at 1; None if
+                it is not known.
+        """
+        super().__init__(message)
+        self.line_number = line_number
 
 
 class JsonFileReaderConfig(ReaderAbstractConfig):
@@ -60,13 +74,13 @@ class JsonFileReaderConfig(ReaderAbstractConfig):
     reader_type: Literal["json_file"] = "json_file"
     file_path: Path = Field(
         ...,
-        description="Path to the file with one JSON object per line.",
+        description="Path to the file with a JSON list of objects or JSON objects in a row.",
     )
 
 
 class JsonFileReader(ReaderAbstract[Data]):
     """
-    Reader that returns the values of one line of a JSON-lines file per call.
+    Reader that goes over the JSON objects of a file and returns the values of one per call.
     """
 
     def __init__(
@@ -81,95 +95,144 @@ class JsonFileReader(ReaderAbstract[Data]):
         """
         super().__init__(config)
         self.config: JsonFileReaderConfig = config
-        self._offset = 0
-        self._line_number = 0
+        self._pending_objects: deque[dict[str, Any]] | None = None
 
     async def get(
         self,
     ) -> list[Data]:
         """
-        Reads the next line that holds a JSON object.
+        Returns the values of the next object of the file; the file is read on the
+        first call.
 
         Returns:
-            The Data of the next line, see json_object_to_data. An empty list if there
-            is no new line yet.
+            The Data of the next object, see json_object_to_data. An empty list when
+            every object has already been returned.
 
         Raises:
             FileNotFoundError: If the file does not exist.
+            JsonFileFormatError: If the file is not valid JSON.
         """
-        json_object = await asyncio.to_thread(self._next_object)
-        has_no_new_line = json_object is None
-        if has_no_new_line:
-            log.debug("%s: no new lines", self.config.file_path)
+        json_object = await asyncio.to_thread(self._take_next_object)
+        has_no_more_objects = json_object is None
+        if has_no_more_objects:
+            log.debug("%s: no more objects", self.config.file_path)
             return []
         return json_object_to_data(cast(dict[str, Any], json_object))
 
-    def _next_object(self) -> dict[str, Any] | None:
+    def _take_next_object(self) -> dict[str, Any] | None:
         """
-        Returns the JSON object of the next line that has one, and moves past it.
-
-        A last line without a line ending is taken only if it holds a valid object;
-        otherwise it may still be being written, and it is read again on the next call.
+        Returns the next object that has not been returned yet, reading the file the
+        first time; None if there are no more.
         """
-        with self.config.file_path.open("rb") as file:
-            self._go_back_to_start_if_file_got_shorter(file)
-            file.seek(self._offset)
-            return self._read_lines_until_a_json_object(file)
-
-    def _go_back_to_start_if_file_got_shorter(self, file: BinaryIO) -> None:
-        """
-        Forgets what was read if the file is now shorter than the part already read,
-        so it is read again from the beginning.
-        """
-        file.seek(0, 2)
-        has_file_got_shorter = file.tell() < self._offset
-        if has_file_got_shorter:
-            log.warning("%s got shorter: reading it again", self.config.file_path)
-            self._offset = 0
-            self._line_number = 0
-
-    def _read_lines_until_a_json_object(self, file: BinaryIO) -> dict[str, Any] | None:
-        """
-        Reads lines from the current position until one holds a JSON object.
-
-        Lines with no object are skipped (and warned about, unless they are the
-        brackets and commas of a JSON list). An incomplete last line without an object
-        is left to be read again on the next call.
-        """
-        while True:
-            raw_line = file.readline()
-            is_end_of_file = not raw_line
-            if is_end_of_file:
-                break
-            is_line_complete = raw_line.endswith(b"\n")
-            line_text = raw_line.decode("utf-8", errors="replace")
-            json_object = extract_object(line_text)
-            is_object_missing = json_object is None
-            may_still_be_written = is_object_missing and not is_line_complete
-            if may_still_be_written:
-                return None
-
-            self._offset += len(raw_line)
-            self._line_number += 1
-            if not is_object_missing:
-                return json_object
-            self._warn_if_line_is_not_part_of_a_json_list(line_text)
+        is_file_not_read_yet = self._pending_objects is None
+        if is_file_not_read_yet:
+            self._pending_objects = deque(load_json_objects(self.config.file_path))
+        pending_objects = cast(deque[dict[str, Any]], self._pending_objects)
+        has_pending_objects = bool(pending_objects)
+        if has_pending_objects:
+            return pending_objects.popleft()
         return None
 
-    def _warn_if_line_is_not_part_of_a_json_list(self, line_text: str) -> None:
-        """
-        Warns that a line without data was skipped, unless it is a bracket or a comma
-        of a JSON list.
-        """
-        stripped_line = line_text.strip()
-        is_json_list_punctuation = stripped_line in JSON_LIST_LINES
-        if not is_json_list_punctuation:
-            log.warning(
-                SKIPPED_LINE_MESSAGE,
-                self.config.file_path,
-                self._line_number,
-                stripped_line,
+
+def load_json_objects(file_path: Path) -> list[dict[str, Any]]:
+    """
+    Reads the file and returns its JSON objects, in order.
+
+    The file is a JSON list of objects if its first character is "[", and a sequence of
+    JSON objects separated by white space otherwise.
+
+    Args:
+        file_path: The file to read.
+
+    Raises:
+        OSError: If the file cannot be read.
+        JsonFileFormatError: If the file is not valid JSON in one of those forms.
+    """
+    file_text = file_path.read_text(encoding="utf-8-sig")
+    is_json_list = file_text.lstrip().startswith("[")
+    if is_json_list:
+        return parse_json_list_text(file_text)
+    return parse_json_object_sequence_text(file_text)
+
+
+def parse_json_list_text(text: str) -> list[dict[str, Any]]:
+    """
+    Returns the objects of a text that holds a JSON list of objects.
+
+    Raises:
+        JsonFileFormatError: If the text is not valid JSON or an item is not an object.
+    """
+    try:
+        parsed_list = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise JsonFileFormatError(error.msg, error.lineno) from None
+    for item_number, item in enumerate(parsed_list, start=1):
+        is_item_an_object = isinstance(item, dict)
+        if not is_item_an_object:
+            raise JsonFileFormatError(
+                f"item {item_number} of the list is not an object"
             )
+    return cast(list[dict[str, Any]], parsed_list)
+
+
+def parse_json_object_sequence_text(text: str) -> list[dict[str, Any]]:
+    """
+    Returns the objects of a text that holds JSON objects one after another, separated
+    only by white space. Where each object starts and ends does not matter: one per
+    line, several in a line, or one spread over several lines.
+
+    Raises:
+        JsonFileFormatError: If something that is not a JSON object is found.
+    """
+    decoder = json.JSONDecoder()
+    json_objects: list[dict[str, Any]] = []
+    position = skip_white_space(text, 0)
+    while position < len(text):
+        try:
+            parsed_value, position = decoder.raw_decode(text, position)
+        except json.JSONDecodeError as error:
+            raise JsonFileFormatError(error.msg, error.lineno) from None
+        is_object = isinstance(parsed_value, dict)
+        if not is_object:
+            raise JsonFileFormatError(
+                "found something that is not a JSON object",
+                line_number_of_position(text, position),
+            )
+        json_objects.append(parsed_value)
+        position = skip_white_space(text, position)
+    return json_objects
+
+
+def skip_white_space(text: str, position: int) -> int:
+    """
+    Returns the position of the first character that is not white space, from the
+    given position on; the length of the text if there is none.
+    """
+    while position < len(text) and text[position].isspace():
+        position += 1
+    return position
+
+
+def line_number_of_position(text: str, position: int) -> int:
+    """
+    Returns the number of the line (starting at 1) that holds the position.
+    """
+    return text.count("\n", 0, position) + 1
+
+
+def parse_json_object(text: str) -> dict[str, Any] | None:
+    """
+    Returns the JSON object written in the text, or None if the whole text is not a
+    JSON object.
+    """
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    is_object = isinstance(parsed, dict)
+    if is_object:
+        return cast(dict[str, Any], parsed)
+    return None
 
 
 def json_object_to_data(json_object: dict[str, Any]) -> list[Data]:
@@ -209,45 +272,6 @@ def json_value_to_data(json_key: str, json_value: Any) -> Data:
     if is_whole_number:
         return DataInteger(key=json_key, value=cast(int, number))
     return DataFloat(key=json_key, value=number)
-
-
-def extract_object(line: str) -> dict[str, Any] | None:
-    """
-    Returns the JSON object in the line, from its first "{" to its last "}".
-
-    Doubled quotes ("" instead of "), as written by a CSV export, are accepted.
-
-    Returns:
-        The object, or None if the line has no valid JSON object.
-    """
-    first_brace_position = line.find("{")
-    last_brace_position = line.rfind("}")
-    has_no_braces = first_brace_position == -1
-    has_closing_brace_before_opening = last_brace_position < first_brace_position
-    has_no_object = has_no_braces or has_closing_brace_before_opening
-    if has_no_object:
-        return None
-    candidate = line[first_brace_position : last_brace_position + 1]
-    for candidate_text in (candidate, candidate.replace('""', '"')):
-        parsed_object = parse_json_object(candidate_text)
-        has_found_object = parsed_object is not None
-        if has_found_object:
-            return parsed_object
-    return None
-
-
-def parse_json_object(text: str) -> dict[str, Any] | None:
-    """
-    Returns the JSON object written in the text, or None if it is not a JSON object.
-    """
-    try:
-        parsed = json.loads(text)
-    except json.JSONDecodeError:
-        return None
-    is_object = isinstance(parsed, dict)
-    if is_object:
-        return cast(dict[str, Any], parsed)
-    return None
 
 
 def to_number(value: Any) -> int | float:

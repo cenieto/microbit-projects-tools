@@ -27,7 +27,7 @@ La ventana no sube nada por sí misma: ejecuta la línea de órdenes (`estacion-
 
 **El consumo de datos.** El programa cuenta los bytes que pasan por la conexión, con el saludo de cada envío (el *handshake* de HTTPS), porque eso es lo que cobra una tarifa de datos. Cada envío abre su propia conexión, como hará la micro:bit con el módem. Tras cada mensaje dice cuánto ha gastado, la media por mensaje y el total, y calcula el consumo al día a ese ritmo. Con un fichero, al acabar las líneas escribe además el resumen: mensajes enviados, consumo total en MB, consumo medio por mensaje y consumo al día. 1 KB son 1000 bytes y 1 MB son 1 000 000 de bytes. No se cuentan las cabeceras TCP/IP de cada paquete (unos 40 bytes), que añade el sistema operativo.
 
-Sirve un fichero con un objeto JSON por línea, como el que descarga la consola de MakeCode, y también un `.json` con una lista de objetos, uno por línea, como el de la etapa 0:
+El fichero tiene que ser JSON válido, ya escrito del todo antes de empezar (el programa no lo sigue si crece). Vale una lista de objetos entre corchetes, como el de la etapa 0, o los objetos uno detrás de otro, como los que descarga la consola de MakeCode. El programa recorre los objetos, no las líneas: da igual cuántos haya en cada línea. Si hay algo que no es JSON (comillas dobles repetidas, texto alrededor, una coma de más...) no sube nada y dice en qué línea está el error:
 
 ```json
 [

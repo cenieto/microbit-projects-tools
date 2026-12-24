@@ -360,9 +360,13 @@ def port_can_be_opened(port: str) -> bool:
     return True
 
 
-def tell_file_verification(file_path: Path) -> None:
+def tell_file_verification(file_path: Path) -> bool:
     """
     Checks the format of the file and tells the result.
+
+    Returns:
+        True if the file is fine; False if something is wrong (it is told on the
+        standard error).
     """
     verification = verify_data_file(file_path)
     if verification.is_valid:
@@ -371,7 +375,8 @@ def tell_file_verification(file_path: Path) -> None:
             flush=True,
         )
     for problem in verification.problems:
-        print(f"Aviso: {problem}", file=sys.stderr, flush=True)
+        print(f"Error: {problem}", file=sys.stderr, flush=True)
+    return verification.is_valid
 
 
 def tell_serial_ports() -> int:
@@ -453,7 +458,7 @@ async def run_until_stopped_or_end_of_file(
 
 def start_file_upload(
     arguments: argparse.Namespace, api_key: str, reporter: ConsoleReporter
-) -> DataPipeline:
+) -> DataPipeline | None:
     """
     Checks the data file, tells what is going to happen and builds its pipeline.
 
@@ -461,8 +466,13 @@ def start_file_upload(
         arguments: The arguments of the order "fichero".
         api_key: The write API key of the channel.
         reporter: Tells the user what happens.
+
+    Returns:
+        The pipeline, or None if the file is not valid (it is told to the user).
     """
-    tell_file_verification(arguments.fichero)
+    is_file_valid = tell_file_verification(arguments.fichero)
+    if not is_file_valid:
+        return None
     pipeline = build_file_pipeline(
         channel_id=arguments.canal,
         api_key=api_key,

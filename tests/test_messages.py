@@ -5,7 +5,6 @@ import pytest
 
 from microbit_projects_tools import messages
 from microbit_projects_tools.models.data import Data, DataError, DataFloat
-from microbit_projects_tools.readers.json_file import SKIPPED_LINE_MESSAGE
 from microbit_projects_tools.readers.serial_port import SERIAL_PORT_KEY
 from microbit_projects_tools.senders.thingspeak import SendReport, ThingSpeakError
 from microbit_projects_tools.traffic import TrafficMeter
@@ -46,9 +45,6 @@ def test_describe_http_status_error() -> None:
 
 
 def test_describe_record() -> None:
-    assert messages.describe_record(
-        record(SKIPPED_LINE_MESSAGE, ("datos.txt", 4, "hola"))
-    ) == ("La línea 4 del fichero no tiene datos JSON: me la salto.")
     assert "Revisa la clave" in str(
         messages.describe_record(record("Sender %s failed", ("X",), ThingSpeakError()))
     )

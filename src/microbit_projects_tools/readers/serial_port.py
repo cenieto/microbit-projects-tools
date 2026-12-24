@@ -18,8 +18,8 @@ from pydantic import Field
 from microbit_projects_tools.models.data import Data, DataError
 from microbit_projects_tools.readers.abcs import ReaderAbstract, ReaderAbstractConfig
 from microbit_projects_tools.readers.json_file import (
-    extract_object,
     json_object_to_data,
+    parse_json_object,
 )
 
 log = logging.getLogger(__name__)
@@ -119,7 +119,7 @@ class SerialPortReader(ReaderAbstract[Data]):
         """
         *complete_lines, self._pending_text = (self._pending_text + text).split("\n")
         for complete_line in reversed(complete_lines):
-            json_object = extract_object(complete_line)
+            json_object = parse_json_object(complete_line)
             has_found_object = json_object is not None
             if has_found_object:
                 return json_object

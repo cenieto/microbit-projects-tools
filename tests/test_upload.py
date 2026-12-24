@@ -239,3 +239,23 @@ def test_file_pipeline_counts_the_bytes_with_the_meter_and_reports_the_status(
     asyncio.run(pipeline.run_cycle())
 
     assert [(report.entry, report.status_code) for report in reports] == [("1", 200)]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param('{""field2"":21}\n', id="doubled quotes"),
+        pytest.param('12.3 {"field2":21}\n', id="text before the object"),
+        pytest.param('{"field2":21},\n', id="comma after the object"),
+        pytest.param('[\n{"field2":21},\n]\n', id="comma before the end of the list"),
+    ],
+)
+def test_verify_data_file_refuses_what_is_not_valid_json_and_tells_the_line(
+    tmp_path: Path, text: str
+) -> None:
+    result = verify_data_file(write_lines(tmp_path, text))
+
+    assert not result.is_valid
+    assert len(result.problems) == 1
+    assert "no está bien escrita" in result.problems[0]
+    assert "línea" in result.problems[0].lower()

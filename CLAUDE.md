@@ -48,7 +48,7 @@ Una tubería (`pipeline.DataPipeline`) que, una vez por intervalo, pide datos a 
 - `cli_runner.py`: ejecuta la línea de órdenes para la ventana. En Windows `stop()` usa `taskkill /T` porque el `.exe` de la línea de órdenes arranca un segundo proceso, y espera pocos segundos a las últimas líneas para no dejar la ventana bloqueada.
 - `messages.py`: traduce errores y logs a mensajes para la ventana.
 - `cli.py`: línea de órdenes (`estacion-thingspeak fichero ...` y `usb ...`). `fichero` termina solo al acabar el fichero (`run_until_stopped_or_end_of_file`); `usb` sigue hasta Ctrl+C. Va dentro del `.exe` de la ventana como `estacion-thingspeak-cli.exe`.
-- `readers/json_file.py`: lee un objeto JSON por línea (del primer `{` al último `}`), sigue el fichero si crece y acepta una lista JSON con un objeto por línea.
+- `readers/json_file.py`: lee el fichero entero una sola vez (no lo sigue si crece) y recorre sus objetos JSON, no sus líneas: una lista `[...]` o objetos seguidos separados por espacios. Debe ser JSON válido: si no, lanza `JsonFileFormatError` con la línea del error (nada de tolerar comillas dobles repetidas ni texto alrededor). `verify_data_file` lo traduce al español y la orden `fichero` no empieza si el fichero está mal. El lector del puerto serie sí ignora las líneas que no son un objeto JSON válido, porque lee un flujo que puede llegar a medias.
 - `main.py` + `settings.py` + `config.example.yaml`: la tubería montada desde YAML, para desarrollo.
 
 ## Windows y el `.exe`

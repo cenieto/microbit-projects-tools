@@ -27,9 +27,9 @@ from microbit_projects_tools.builder import build_reader
 from microbit_projects_tools.models.data import Data
 from microbit_projects_tools.pipeline import DataPipeline, DataPipelineConfig
 from microbit_projects_tools.readers.json_file import (
-    JSON_LIST_LINES,
+    JsonFileFormatError,
     JsonFileReaderConfig,
-    extract_object,
+    load_json_objects,
     to_number,
 )
 from microbit_projects_tools.readers.serial_port import SerialPortReaderConfig
@@ -352,31 +352,37 @@ def verify_data_file(path: Path) -> FileVerification:
     """
     Checks that a data file has the format the upload expects.
 
-    Every line must hold a JSON object (the brackets of a JSON list and the empty lines
-    are fine), its keys must be the name of a ThingSpeak field (field1 to field8) and its
+    The file must be valid JSON: a list of objects, or one object per line. The keys of
+    every object must be the name of a ThingSpeak field (field1 to field8) and its
     values must be numbers. The file is not modified.
 
     Args:
         path: The data file.
 
     Returns:
-        How many lines have data and what is wrong. At most MAXIMUM_PROBLEMS_LISTED
-        problems are given.
+        How many objects the file has and what is wrong. At most
+        MAXIMUM_PROBLEMS_LISTED problems are given; a file that is not valid JSON
+        gives just one.
     """
     verification = FileVerification()
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        json_objects = load_json_objects(path)
     except OSError as error:
         verification.problems.append(
             f"No puedo leer el fichero: {error.strerror or error}."
         )
         return verification
+    except JsonFileFormatError as error:
+        verification.problems.append(describe_json_file_format_error(error))
+        return verification
 
+    verification.line_count = len(json_objects)
     keys_already_told: set[str] = set()
-    for line_number, line_text in enumerate(text.splitlines(), start=1):
-        verify_line_of_data_file(
-            line_number, line_text, verification, keys_already_told
-        )
+    for object_number, json_object in enumerate(json_objects, start=1):
+        for key, value in json_object.items():
+            verify_key_and_value_of_data_file(
+                object_number, key, value, verification, keys_already_told
+            )
 
     has_no_data_and_no_problems = (
         verification.line_count == 0 and not verification.problems
@@ -387,41 +393,24 @@ def verify_data_file(path: Path) -> FileVerification:
     return verification
 
 
-def verify_line_of_data_file(
-    line_number: int,
-    line_text: str,
-    verification: FileVerification,
-    keys_already_told: set[str],
-) -> None:
+def describe_json_file_format_error(error: JsonFileFormatError) -> str:
     """
-    Checks one line of a data file and adds what is wrong to the verification.
+    Returns what to tell the user when the data file is not valid JSON.
 
     Args:
-        line_number: The number of the line in the file, starting at 1.
-        line_text: The text of the line.
-        verification: Where the lines with data and the problems are added up.
-        keys_already_told: The wrong keys that already have a problem; it is added to.
+        error: What the reader found wrong.
     """
-    is_json_list_punctuation = line_text.strip() in JSON_LIST_LINES
-    if is_json_list_punctuation:
-        return
-    json_object = extract_object(line_text)
-    has_no_object = json_object is None
-    if has_no_object:
-        verification.problems.append(
-            f"La línea {line_number} no tiene datos JSON. Mira si falta una "
-            "coma, una comilla o una llave."
-        )
-        return
-    verification.line_count += 1
-    for key, value in cast(dict[str, Any], json_object).items():
-        verify_key_and_value_of_data_file(
-            line_number, key, value, verification, keys_already_told
-        )
+    has_line_number = error.line_number is not None
+    where_text = f"La línea {error.line_number}" if has_line_number else "El fichero"
+    return (
+        f"{where_text} no está bien escrita. Mira si falta una coma, una comilla o "
+        "una llave, o si sobra alguna (por ejemplo comillas repetidas o una coma al "
+        "final)."
+    )
 
 
 def verify_key_and_value_of_data_file(
-    line_number: int,
+    object_number: int,
     key: str,
     value: Any,
     verification: FileVerification,
@@ -432,7 +421,8 @@ def verify_key_and_value_of_data_file(
     wrong to the verification. A wrong key is told only once.
 
     Args:
-        line_number: The number of the line that holds the key.
+        object_number: The number of the measurement (object) that holds the key,
+            starting at 1.
         key: The key of the JSON object.
         value: The value of the key.
         verification: Where the problems are added.
@@ -452,5 +442,5 @@ def verify_key_and_value_of_data_file(
         to_number(value)
     except ValueError:
         verification.problems.append(
-            f"En la línea {line_number}, el valor de {key} no es un número."
+            f"En la medición {object_number}, el valor de {key} no es un número."
         )

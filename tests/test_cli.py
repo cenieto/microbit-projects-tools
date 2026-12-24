@@ -45,7 +45,6 @@ def test_file_pipeline_posts_one_line_per_cycle(tmp_path: Path) -> None:
     path = tmp_path / "datos.txt"
     path.write_text(
         '{"field1":100,"field2":21,"field3":1013,"field4":50,"field5":3.9}\n'
-        "basura\n"
         '{"field1":120,"field2":22,"field3":1012,"field4":51,"field5":3.9}\n'
     )
     server = FakeThingSpeak()
@@ -274,7 +273,7 @@ def test_main_runs_until_ctrl_c(
 
     monkeypatch.setenv(cli.API_KEY_ENV, "ENVKEY")
     monkeypatch.setattr(cli, "build_file_pipeline", fake_build)
-    monkeypatch.setattr(cli, "tell_file_verification", lambda *args: None)
+    monkeypatch.setattr(cli, "tell_file_verification", lambda *args: True)
 
     status = cli.main(["fichero", "--canal", "7", "--fichero", str(path)])
 
@@ -301,9 +300,7 @@ def test_file_command_tells_that_the_file_is_fine(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "datos.json"
-    path.write_text(
-        '[\n{"field1":5,"field2":20,"field3":1,"field4":2,"field5":3},\n]\n'
-    )
+    path.write_text('[\n{"field1":5,"field2":20,"field3":1,"field4":2,"field5":3}\n]\n')
 
     cli.tell_file_verification(path)
 
@@ -318,7 +315,7 @@ def test_file_command_warns_about_a_broken_line_on_the_error_output(
 
     cli.tell_file_verification(path)
 
-    assert "Aviso: La línea 2" in capsys.readouterr().err
+    assert "Error: La línea 2" in capsys.readouterr().err
 
 
 def make_port(
@@ -394,3 +391,19 @@ def test_run_until_stopped_or_end_of_file_ends_when_the_file_is_used_up(
     )
 
     assert "No quedan líneas por enviar." in lines
+
+
+def test_main_refuses_a_file_that_is_not_valid_json_and_builds_no_pipeline(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('{""field2"":21}\n')
+    monkeypatch.setenv(cli.API_KEY_ENV, "ENVKEY")
+    monkeypatch.setattr(cli, "build_file_pipeline", pytest.fail)
+
+    status = cli.main(["fichero", "--canal", "7", "--fichero", str(path)])
+
+    assert status == 1
+    assert "Error: La línea 1 no está bien escrita" in capsys.readouterr().err
