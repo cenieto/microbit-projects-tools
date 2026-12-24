@@ -4,11 +4,11 @@ Uploads the lines of a data file to ThingSpeak, one line per interval.
 Both the command line (cli.py) and the window (gui.py) build their pipeline here. The
 file has one JSON object per line, as the micro:bit of microbit-projects writes them:
 
-    {"field1":20261224094200,"field2":21,"field3":1013,"field4":50,"field5":3.9}
+    {"field1":1798101720,"field2":21,"field3":1013,"field4":50,"field5":3.9}
 
 The key of each value is the number of the ThingSpeak field it goes to, so the line has
 the same format in every stage of microbit-projects. Field 1 is the real time of the
-measurement (the number YYYYMMDDhhmmss), which the micro:bit program writes into the line
+measurement (a Unix timestamp in seconds), which the micro:bit program writes into the line
 like the other values.
 Each ThingSpeak field is mapped to the name of a key of the object, or to UPLOAD_TIME,
 the time of the upload, which the program can add instead. User-facing messages are in Spanish: the users are
