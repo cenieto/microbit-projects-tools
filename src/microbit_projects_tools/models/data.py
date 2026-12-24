@@ -25,7 +25,8 @@ class DataBase(BaseModel):
         """
         Refuses an id given by the caller: the id is always generated.
         """
-        if isinstance(data, dict) and "id" in data:
+        is_dictionary_with_id = isinstance(data, dict) and "id" in data
+        if is_dictionary_with_id:
             raise ValueError("id is generated automatically and cannot be set")
         return data
 

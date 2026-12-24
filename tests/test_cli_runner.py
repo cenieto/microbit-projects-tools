@@ -40,21 +40,23 @@ def test_usb_arguments_build_the_order_usb() -> None:
     ]
 
 
-def test_cli_program_runs_this_python_when_not_packaged() -> None:
-    assert cli_runner.cli_program() == [
+def test_build_cli_program_command_runs_this_python_when_not_packaged() -> None:
+    assert cli_runner.build_cli_program_command() == [
         sys.executable,
         "-m",
         "microbit_projects_tools.cli",
     ]
 
 
-def test_cli_program_runs_the_executable_inside_the_package_when_frozen(
+def test_build_cli_program_command_runs_the_executable_inside_the_package_when_frozen(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
 
-    assert cli_runner.cli_program() == [str(tmp_path / cli_runner.CLI_EXECUTABLE_NAME)]
+    assert cli_runner.build_cli_program_command() == [
+        str(tmp_path / cli_runner.CLI_EXECUTABLE_NAME)
+    ]
 
 
 def collect_lines_until_stopped(lines: "queue.Queue[Line]") -> list[Line]:
@@ -75,7 +77,7 @@ def test_run_passes_on_the_lines_of_the_order_and_its_exit_code(
         "-c",
         "import sys; print('hola'); print('mal', file=sys.stderr); sys.exit(3)",
     ]
-    monkeypatch.setattr(cli_runner, "cli_program", lambda: program)
+    monkeypatch.setattr(cli_runner, "build_cli_program_command", lambda: program)
     lines: queue.Queue[Line] = queue.Queue()
 
     CliRun([], "K", lines).start()
@@ -94,7 +96,7 @@ def test_run_gives_the_key_by_the_environment_not_by_the_arguments(
         "-c",
         "import os; print(os.environ['THINGSPEAK_API_KEY'])",
     ]
-    monkeypatch.setattr(cli_runner, "cli_program", lambda: program)
+    monkeypatch.setattr(cli_runner, "build_cli_program_command", lambda: program)
     lines: queue.Queue[Line] = queue.Queue()
 
     run = CliRun([], "SECRETKEY", lines)
@@ -113,7 +115,7 @@ def test_stop_ends_an_order_that_never_finishes(
         "-c",
         "import time; print('vivo', flush=True); time.sleep(60)",
     ]
-    monkeypatch.setattr(cli_runner, "cli_program", lambda: program)
+    monkeypatch.setattr(cli_runner, "build_cli_program_command", lambda: program)
     lines: queue.Queue[Line] = queue.Queue()
     run = CliRun([], "K", lines)
     run.start()
@@ -134,7 +136,9 @@ def test_run_reports_stopped_even_if_a_process_left_behind_keeps_the_pipes_open(
         "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(6)']); "
         "print('hecho')"
     )
-    monkeypatch.setattr(cli_runner, "cli_program", lambda: [sys.executable, "-c"])
+    monkeypatch.setattr(
+        cli_runner, "build_cli_program_command", lambda: [sys.executable, "-c"]
+    )
     monkeypatch.setattr(cli_runner, "PUMP_JOIN_TIMEOUT_S", 0.3)
     lines: queue.Queue[Line] = queue.Queue()
 

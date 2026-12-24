@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Sequence
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
 from pydantic import Field
 
@@ -91,12 +91,18 @@ class SequenceReader(ReaderAbstract[Data]):
 
         data: list[Data] = []
         for reader, result in zip(self.readers, results, strict=True):
-            if isinstance(result, Exception):
-                data.append(DataError.from_exception(reader_key(reader), result))
-            elif isinstance(result, BaseException):
-                raise result
+            is_failure_to_report = isinstance(result, Exception)
+            is_interruption_to_raise = isinstance(result, BaseException)
+            if is_failure_to_report:
+                data.append(
+                    DataError.from_exception(
+                        reader_key(reader), cast(Exception, result)
+                    )
+                )
+            elif is_interruption_to_raise:
+                raise cast(BaseException, result)
             else:
-                data.extend(result)
+                data.extend(cast(list[Data], result))
         return data
 
 
@@ -105,5 +111,8 @@ def reader_key(reader: ReaderAbstract[Any]) -> str:
     Returns the key used in the DataError of a failed reader: the key of its
     configuration if it has one, otherwise its reader_type.
     """
-    key = getattr(reader.config, "key", None)
-    return key if isinstance(key, str) else reader.config.reader_type
+    configured_key = getattr(reader.config, "key", None)
+    has_text_key = isinstance(configured_key, str)
+    if has_text_key:
+        return cast(str, configured_key)
+    return reader.config.reader_type

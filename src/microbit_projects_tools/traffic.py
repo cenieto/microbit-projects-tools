@@ -51,7 +51,8 @@ class TrafficMeter:
         """
         Returns the bytes used by each request on average, or 0 if there are none.
         """
-        if self.request_count == 0:
+        has_no_requests = self.request_count == 0
+        if has_no_requests:
             return 0.0
         return self.total_bytes / self.request_count
 
@@ -59,9 +60,9 @@ class TrafficMeter:
         """
         Returns the bytes used since the last call, e.g. by the last message.
         """
-        used = self.total_bytes - self.reported_bytes
+        bytes_used_since_last_report = self.total_bytes - self.reported_bytes
         self.reported_bytes = self.total_bytes
-        return used
+        return bytes_used_since_last_report
 
     def estimate_daily_bytes(self, seconds_between_requests: float) -> float:
         """
@@ -71,7 +72,8 @@ class TrafficMeter:
         Raises:
             ValueError: If the seconds are not positive.
         """
-        if seconds_between_requests <= 0:
+        is_interval_not_positive = seconds_between_requests <= 0
+        if is_interval_not_positive:
             raise ValueError("seconds_between_requests must be positive")
         requests_per_day = SECONDS_PER_DAY / seconds_between_requests
         return self.average_bytes_per_request * requests_per_day

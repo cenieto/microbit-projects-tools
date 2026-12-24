@@ -75,16 +75,25 @@ class TransformerBase(TransformerAbstract):
         Returns:
             The data in the same order, with the matching items transformed.
         """
-        result: list[Data] = []
+        transformed_data: list[Data] = []
         for item in data:
-            if item.key != self.config.key or isinstance(item, DataError):
-                result.append(item)
-                continue
-            try:
-                result.append(await self._transform(item))
-            except Exception as error:  # noqa: BLE001 - any failure becomes a DataError
-                result.append(DataError.from_exception(item.key, error))
-        return result
+            should_be_transformed = item.key == self.config.key and not isinstance(
+                item, DataError
+            )
+            if should_be_transformed:
+                transformed_data.append(await self._transform_or_report_error(item))
+            else:
+                transformed_data.append(item)
+        return transformed_data
+
+    async def _transform_or_report_error(self, item: Data) -> Data:
+        """
+        Transforms the item; if that raises an Exception, returns a DataError instead.
+        """
+        try:
+            return await self._transform(item)
+        except Exception as error:  # noqa: BLE001 - any failure becomes a DataError
+            return DataError.from_exception(item.key, error)
 
     @abstractmethod
     async def _transform(

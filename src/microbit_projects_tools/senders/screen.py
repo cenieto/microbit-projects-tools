@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Literal, cast
 
 from microbit_projects_tools.models.data import Data, DataError
 from microbit_projects_tools.senders.abcs import SenderAbstract, SenderAbstractConfig
@@ -48,7 +48,9 @@ def format_data(data: Data) -> str:
     """
     Returns one line of text describing the data.
     """
-    if isinstance(data, DataError):
+    is_error = isinstance(data, DataError)
+    if is_error:
+        data = cast(DataError, data)
         return f"{data.key}: ERROR {data.error_type}: {data.value}"
-    unit = f" {data.unit}" if data.unit else ""
-    return f"{data.key}: {data.value!r}{unit}"
+    unit_text = f" {data.unit}" if data.unit else ""
+    return f"{data.key}: {data.value!r}{unit_text}"

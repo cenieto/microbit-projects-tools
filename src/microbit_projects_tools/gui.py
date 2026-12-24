@@ -21,6 +21,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
+from typing import cast
 
 from microbit_projects_tools.cli_runner import (
     CliRun,
@@ -86,10 +87,25 @@ class App:
     # --- Layout -----------------------------------------------------------------
 
     def _build(self) -> None:
+        """
+        Builds the whole window: the channel box, the tabs, the buttons and the log.
+        """
         frame = ttk.Frame(self.root, padding=12)
         frame.pack(fill="both", expand=True)
         frame.columnconfigure(0, weight=1)
 
+        self._build_channel_box(frame)
+        self.tabs = ttk.Notebook(frame)
+        self.tabs.grid(row=1, column=0, sticky="ew", pady=(0, 8))
+        self._build_file_tab()
+        self._build_usb_tab()
+        self._build_buttons(frame)
+        self._build_log(frame)
+
+    def _build_channel_box(self, frame: ttk.Frame) -> None:
+        """
+        Builds the box with the number of the channel and the write key.
+        """
         channel_box = ttk.LabelFrame(frame, text="1. Tu canal de ThingSpeak", padding=8)
         channel_box.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         channel_box.columnconfigure(1, weight=1)
@@ -103,17 +119,19 @@ class App:
         )
         self.key_entry = ttk.Entry(channel_box, textvariable=self.api_key, show="•")
         self.key_entry.grid(row=1, column=1, sticky="ew", pady=1)
-        show = ttk.Checkbutton(
-            channel_box, text="Ver", variable=self.show_key, command=self._toggle_key
+        show_key_checkbutton = ttk.Checkbutton(
+            channel_box,
+            text="Ver",
+            variable=self.show_key,
+            command=self._show_or_hide_key,
         )
-        show.grid(row=1, column=2, padx=(8, 0))
-        self.inputs += [channel_entry, self.key_entry, show]
+        show_key_checkbutton.grid(row=1, column=2, padx=(8, 0))
+        self.inputs += [channel_entry, self.key_entry, show_key_checkbutton]
 
-        self.tabs = ttk.Notebook(frame)
-        self.tabs.grid(row=1, column=0, sticky="ew", pady=(0, 8))
-        self._build_file_tab()
-        self._build_usb_tab()
-
+    def _build_buttons(self, frame: ttk.Frame) -> None:
+        """
+        Builds the buttons to start, to stop and to clear the messages.
+        """
         buttons = ttk.Frame(frame)
         buttons.grid(row=2, column=0, sticky="ew", pady=(0, 8))
         self.start_button = ttk.Button(
@@ -124,10 +142,14 @@ class App:
             buttons, text="■  Parar", command=self.stop, state="disabled"
         )
         self.stop_button.pack(side="left", padx=(8, 0))
-        ttk.Button(buttons, text="Borrar mensajes", command=self._clear_log).pack(
-            side="right"
-        )
+        ttk.Button(
+            buttons, text="Borrar mensajes", command=self._clear_messages_of_log
+        ).pack(side="right")
 
+    def _build_log(self, frame: ttk.Frame) -> None:
+        """
+        Builds the box of messages at the bottom of the window.
+        """
         frame.rowconfigure(3, weight=1)
         self.log = ScrolledText(
             frame, height=12, wrap="word", state="disabled", font="TkDefaultFont"
@@ -137,14 +159,24 @@ class App:
         self.log.tag_configure("ok", foreground="#1b5e20")
 
     def _build_file_tab(self) -> None:
+        """
+        Builds the tab to send a data file.
+        """
         tab = ttk.Frame(self.tabs, padding=8)
         tab.columnconfigure(1, weight=1)
         self.tabs.add(tab, text="Fichero")
+        interval_spinbox = self._build_interval_row(tab)
+        choose_file_button = self._build_file_row(tab)
+        self.inputs += [interval_spinbox, choose_file_button]
 
+    def _build_interval_row(self, tab: ttk.Frame) -> ttk.Spinbox:
+        """
+        Builds the rows to choose the seconds between two uploads; returns the box.
+        """
         ttk.Label(tab, text="Segundos entre envíos").grid(
             row=0, column=0, sticky="w", padx=(0, 8)
         )
-        spinbox = ttk.Spinbox(
+        interval_spinbox = ttk.Spinbox(
             tab,
             textvariable=self.interval,
             from_=MINIMUM_INTERVAL_S,
@@ -152,24 +184,34 @@ class App:
             increment=5,
             width=8,
         )
-        spinbox.grid(row=0, column=1, sticky="w")
+        interval_spinbox.grid(row=0, column=1, sticky="w")
         ttk.Label(
             tab,
             text=f"{MINIMUM_INTERVAL_S:g} como mínimo: ThingSpeak tira los datos que "
             "llegan más deprisa.",
         ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 8))
+        return interval_spinbox
 
+    def _build_file_row(self, tab: ttk.Frame) -> ttk.Button:
+        """
+        Builds the row to choose the data file; returns its button.
+        """
         ttk.Label(tab, text="Fichero de datos").grid(
             row=2, column=0, sticky="w", padx=(0, 8)
         )
         ttk.Entry(tab, textvariable=self.file_path, state="readonly").grid(
             row=2, column=1, sticky="ew"
         )
-        choose = ttk.Button(tab, text="Elegir fichero…", command=self._choose_file)
-        choose.grid(row=2, column=2, padx=(8, 0))
-        self.inputs += [spinbox, choose]
+        choose_file_button = ttk.Button(
+            tab, text="Elegir fichero…", command=self._choose_file
+        )
+        choose_file_button.grid(row=2, column=2, padx=(8, 0))
+        return choose_file_button
 
     def _build_usb_tab(self) -> None:
+        """
+        Builds the tab to send what the micro:bit writes to its USB port.
+        """
         tab = ttk.Frame(self.tabs, padding=8)
         tab.columnconfigure(1, weight=1)
         self.tabs.add(tab, text="USB")
@@ -179,19 +221,22 @@ class App:
         )
         self.port_box = ttk.Combobox(tab, textvariable=self.port)
         self.port_box.grid(row=0, column=1, sticky="ew")
-        search = ttk.Button(
+        search_ports_button = ttk.Button(
             tab, text="Buscar puertos", command=lambda: self._refresh_ports(True)
         )
-        search.grid(row=0, column=2, padx=(8, 0))
+        search_ports_button.grid(row=0, column=2, padx=(8, 0))
         ttk.Label(
             tab,
             text="Mira el cable cada segundo y sube la última línea que llega. Cierra "
             "MakeCode en el navegador, o se queda con el cable.",
             wraplength=560,
         ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
-        self.inputs += [self.port_box, search]
+        self.inputs += [self.port_box, search_ports_button]
 
-    def _toggle_key(self) -> None:
+    def _show_or_hide_key(self) -> None:
+        """
+        Shows the write key if the box "Ver" is ticked, and hides it if not.
+        """
         self.key_entry.configure(show="" if self.show_key.get() else "•")
 
     def _refresh_ports(self, announce: bool = False) -> None:
@@ -205,13 +250,17 @@ class App:
         ports = list_serial_ports()
         microbits = find_microbit_ports(ports)
         self.port_box.configure(values=[port.label for port in ports])
-        if len(microbits) == 1:
+        is_exactly_one_microbit = len(microbits) == 1
+        has_several_microbits = len(microbits) > 1
+        if is_exactly_one_microbit:
             self.port.set(microbits[0].label)
-            if announce:
-                self.write(f"La micro:bit está en {microbits[0].device}.", "ok")
-        elif announce and microbits:
+        if not announce:
+            return
+        if is_exactly_one_microbit:
+            self.write(f"La micro:bit está en {microbits[0].device}.", "ok")
+        elif has_several_microbits:
             self.write("Hay varias micro:bit enchufadas. Elige la tuya.", "error")
-        elif announce:
+        else:
             self.write(
                 "No veo la micro:bit. Comprueba que está enchufada con un cable de "
                 "datos y vuelve a pulsar Buscar puertos.",
@@ -219,15 +268,21 @@ class App:
             )
 
     def _choose_file(self) -> None:
-        current = Path(self.file_path.get()) if self.file_path.get() else None
-        chosen = filedialog.askopenfilename(
+        """
+        Asks the user for the data file and checks it.
+        """
+        current_file_text = self.file_path.get()
+        current_folder = (
+            Path(current_file_text).parent if current_file_text else Path.cwd()
+        )
+        chosen_file_text = filedialog.askopenfilename(
             parent=self.root,
             title="Elige el fichero de datos",
             filetypes=FILE_TYPES,
-            initialdir=current.parent if current else Path.cwd(),
+            initialdir=current_folder,
         )
-        if chosen:
-            self.file_path.set(str(Path(chosen)))
+        if chosen_file_text:
+            self.file_path.set(str(Path(chosen_file_text)))
             self._verify_file()
 
     def _verify_file(self) -> None:
@@ -243,17 +298,24 @@ class App:
         for problem in verification.problems:
             self.write(f"Aviso: {problem}", "error")
 
-    def _clear_log(self) -> None:
+    def _clear_messages_of_log(self) -> None:
+        """
+        Removes every message of the log.
+        """
         self.log.configure(state="normal")
         self.log.delete("1.0", "end")
         self.log.configure(state="disabled")
 
-    def write(self, text: str, tag: str | None = None) -> None:
+    def write(self, text: str, color_tag: str | None = None) -> None:
         """
         Adds a line to the log at the bottom of the window.
+
+        Args:
+            text: The line.
+            color_tag: "ok" (green) or "error" (red); None for the normal color.
         """
         self.log.configure(state="normal")
-        self.log.insert("end", text + "\n", (tag,) if tag else ())
+        self.log.insert("end", text + "\n", (color_tag,) if color_tag else ())
         self.log.see("end")
         self.log.configure(state="disabled")
 
@@ -263,22 +325,12 @@ class App:
         """
         Checks the settings and runs the order of the command line.
         """
-        if self.run is not None:
+        is_already_running = self.run is not None
+        if is_already_running:
             return
         try:
-            channel_id = check_channel_id(self.channel_id.get())
             api_key = check_api_key(self.api_key.get())
-            if self.tabs.index("current") == FILE_TAB:
-                file_path = check_file(self.file_path.get())
-                interval_s = check_interval(self.interval.get())
-                arguments = file_arguments(channel_id, file_path, interval_s)
-            else:
-                port = device_name_of(self.port.get())
-                if not port:
-                    raise UploadSettingsError(
-                        "Elige el puerto de la micro:bit, por ejemplo COM3."
-                    )
-                arguments = usb_arguments(channel_id, port)
+            arguments = self._collect_arguments_of_order()
         except UploadSettingsError as error:
             messagebox.showerror("Falta algo", str(error), parent=self.root)
             return
@@ -295,57 +347,120 @@ class App:
         self._set_running(True)
         self.run.start()
 
+    def _collect_arguments_of_order(self) -> list[str]:
+        """
+        Returns the arguments of the order for the tab that is open, from what the user
+        wrote in the window.
+
+        Raises:
+            UploadSettingsError: If something is missing or wrong.
+        """
+        channel_id = check_channel_id(self.channel_id.get())
+        is_file_tab_open = self.tabs.index("current") == FILE_TAB
+        if is_file_tab_open:
+            file_path = check_file(self.file_path.get())
+            interval_s = check_interval(self.interval.get())
+            return file_arguments(channel_id, file_path, interval_s)
+        port_name = device_name_of(self.port.get())
+        is_port_name_missing = not port_name
+        if is_port_name_missing:
+            raise UploadSettingsError(
+                "Elige el puerto de la micro:bit, por ejemplo COM3."
+            )
+        return usb_arguments(channel_id, port_name)
+
     def stop(self) -> None:
         """
         Stops the order; the buttons change once it has stopped.
         """
-        if self.run is not None:
+        is_running = self.run is not None
+        if is_running:
             self.stop_button.configure(state="disabled")
-            self.run.stop()
+            cast(CliRun, self.run).stop()
 
     def close(self) -> None:
         """
         Stops the order, if needed, and closes the window.
         """
-        if self.run is not None:
-            self.run.stop()
+        is_running = self.run is not None
+        if is_running:
+            cast(CliRun, self.run).stop()
         self.root.destroy()
 
     def _set_running(self, running: bool) -> None:
+        """
+        Enables or disables what the user can touch while the order runs.
+
+        Args:
+            running: True while the order runs: the inputs and the other tab are
+                disabled, and only Parar is enabled.
+        """
+        state_when_idle = "disabled" if running else "normal"
+        state_when_running = "normal" if running else "disabled"
+        other_tab_index = 1 - self.tabs.index("current")
         for widget in self.inputs:
-            widget.configure(state="disabled" if running else "normal")
-        self.tabs.tab(
-            1 - self.tabs.index("current"), state=("disabled" if running else "normal")
-        )
-        self.start_button.configure(state="disabled" if running else "normal")
-        self.stop_button.configure(state="normal" if running else "disabled")
+            widget.configure(state=state_when_idle)
+        self.tabs.tab(other_tab_index, state=state_when_idle)
+        self.start_button.configure(state=state_when_idle)
+        self.stop_button.configure(state=state_when_running)
 
     def _poll(self) -> None:
+        """
+        Shows the lines that the order wrote since the last time, and looks again soon.
+        """
         while True:
             try:
                 kind, value = self.lines.get_nowait()
             except queue.Empty:
                 break
-            self._handle(kind, value)
+            self._handle_line_of_order(kind, value)
         self.root.after(POLL_MS, self._poll)
 
-    def _handle(self, kind: str, value: str | int | None) -> None:
-        if kind == "out":
-            self.write(str(value), "ok" if str(value).startswith("Entrada") else None)
-        elif kind == "error":
+    def _handle_line_of_order(self, kind: str, value: str | int | None) -> None:
+        """
+        Shows a line of the order in the log, or ends the run if it has stopped.
+
+        Args:
+            kind: "out" or "error" with a line of text, "stopped" with the exit code.
+            value: The line, or the exit code.
+        """
+        is_normal_line = kind == "out"
+        is_error_line = kind == "error"
+        is_stop_notice = kind == "stopped"
+        if is_normal_line:
+            self._show_normal_line(str(value))
+        elif is_error_line:
             self.write(str(value), "error")
-        elif kind == "stopped":
-            was_stopped_by_user = self.run is not None and self.run.is_stopping
-            self.run = None
-            self._set_running(False)
-            if was_stopped_by_user or value == 0:
-                self.write("Parado.")
-            else:
-                self.write(
-                    "El envío se ha parado solo. Mira los mensajes de arriba para "
-                    "saber por qué.",
-                    "error",
-                )
+        elif is_stop_notice:
+            self._finish_run(exit_code=value)
+
+    def _show_normal_line(self, line_text: str) -> None:
+        """
+        Shows a line the order wrote, in green if it tells an update that was stored.
+        """
+        is_stored_update = line_text.startswith("Entrada")
+        self.write(line_text, "ok" if is_stored_update else None)
+
+    def _finish_run(self, exit_code: str | int | None) -> None:
+        """
+        Gives the window back to the user once the order has stopped.
+
+        Args:
+            exit_code: The exit code of the order; 0 if it ended well.
+        """
+        was_stopped_by_user = self.run is not None and self.run.is_stopping
+        ended_well = exit_code == 0
+        self.run = None
+        self._set_running(False)
+        is_stop_expected = was_stopped_by_user or ended_well
+        if is_stop_expected:
+            self.write("Parado.")
+        else:
+            self.write(
+                "El envío se ha parado solo. Mira los mensajes de arriba para "
+                "saber por qué.",
+                "error",
+            )
 
 
 def sharp_on_windows() -> None:
@@ -353,11 +468,12 @@ def sharp_on_windows() -> None:
     Tells Windows that the window draws itself for the screen's scale, so the text is
     not blurry on high-resolution screens.
     """
-    if sys.platform == "win32":
+    is_windows = sys.platform == "win32"
+    if is_windows:
         with contextlib.suppress(Exception):
             import ctypes
 
-            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)  # type: ignore[attr-defined]
 
 
 def main() -> None:
@@ -370,5 +486,6 @@ def main() -> None:
     root.mainloop()
 
 
-if __name__ == "__main__":
+is_run_as_script = __name__ == "__main__"
+if is_run_as_script:
     main()

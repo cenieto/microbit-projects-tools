@@ -30,7 +30,7 @@ import json
 import logging
 import math
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, BinaryIO, Literal, cast
 
 from pydantic import Field
 
@@ -97,10 +97,11 @@ class MakeCodeFileReader(ReaderAbstract[Data]):
             FileNotFoundError: If the file does not exist.
         """
         json_object = await asyncio.to_thread(self._next_object)
-        if json_object is None:
+        has_no_new_line = json_object is None
+        if has_no_new_line:
             log.debug("%s: no new lines", self.config.file_path)
             return []
-        return json_object_to_data(json_object)
+        return json_object_to_data(cast(dict[str, Any], json_object))
 
     def _next_object(self) -> dict[str, Any] | None:
         """
@@ -110,32 +111,64 @@ class MakeCodeFileReader(ReaderAbstract[Data]):
         otherwise it may still be being written, and it is read again on the next call.
         """
         with self.config.file_path.open("rb") as file:
-            file.seek(0, 2)
-            if file.tell() < self._offset:
-                log.warning("%s got shorter: reading it again", self.config.file_path)
-                self._offset = 0
-                self._line_number = 0
+            self._go_back_to_start_if_file_got_shorter(file)
             file.seek(self._offset)
+            return self._read_lines_until_a_json_object(file)
 
-            while raw_line := file.readline():
-                is_complete = raw_line.endswith(b"\n")
-                line = raw_line.decode("utf-8", errors="replace")
-                json_object = extract_object(line)
-                if json_object is None and not is_complete:
-                    return None
+    def _go_back_to_start_if_file_got_shorter(self, file: BinaryIO) -> None:
+        """
+        Forgets what was read if the file is now shorter than the part already read,
+        so it is read again from the beginning.
+        """
+        file.seek(0, 2)
+        has_file_got_shorter = file.tell() < self._offset
+        if has_file_got_shorter:
+            log.warning("%s got shorter: reading it again", self.config.file_path)
+            self._offset = 0
+            self._line_number = 0
 
-                self._offset += len(raw_line)
-                self._line_number += 1
-                if json_object is not None:
-                    return json_object
-                if line.strip() not in JSON_LIST_LINES:
-                    log.warning(
-                        SKIPPED_LINE_MESSAGE,
-                        self.config.file_path,
-                        self._line_number,
-                        line.strip(),
-                    )
+    def _read_lines_until_a_json_object(self, file: BinaryIO) -> dict[str, Any] | None:
+        """
+        Reads lines from the current position until one holds a JSON object.
+
+        Lines with no object are skipped (and warned about, unless they are the
+        brackets and commas of a JSON list). An incomplete last line without an object
+        is left to be read again on the next call.
+        """
+        while True:
+            raw_line = file.readline()
+            is_end_of_file = not raw_line
+            if is_end_of_file:
+                break
+            is_line_complete = raw_line.endswith(b"\n")
+            line_text = raw_line.decode("utf-8", errors="replace")
+            json_object = extract_object(line_text)
+            is_object_missing = json_object is None
+            may_still_be_written = is_object_missing and not is_line_complete
+            if may_still_be_written:
+                return None
+
+            self._offset += len(raw_line)
+            self._line_number += 1
+            if not is_object_missing:
+                return json_object
+            self._warn_if_line_is_not_part_of_a_json_list(line_text)
         return None
+
+    def _warn_if_line_is_not_part_of_a_json_list(self, line_text: str) -> None:
+        """
+        Warns that a line without data was skipped, unless it is a bracket or a comma
+        of a JSON list.
+        """
+        stripped_line = line_text.strip()
+        is_json_list_punctuation = stripped_line in JSON_LIST_LINES
+        if not is_json_list_punctuation:
+            log.warning(
+                SKIPPED_LINE_MESSAGE,
+                self.config.file_path,
+                self._line_number,
+                stripped_line,
+            )
 
 
 def json_object_to_data(json_object: dict[str, Any]) -> list[Data]:
@@ -149,18 +182,32 @@ def json_object_to_data(json_object: dict[str, Any]) -> list[Data]:
         A DataInteger for each whole number and a DataFloat for each other number; a
         value that is not a number gives a DataError with the same key.
     """
-    data: list[Data] = []
-    for key, value in json_object.items():
-        try:
-            number = to_number(value)
-        except ValueError as error:
-            data.append(DataError.from_exception(key, error))
-            continue
-        if isinstance(number, int):
-            data.append(DataInteger(key=key, value=number))
-        else:
-            data.append(DataFloat(key=key, value=number))
-    return data
+    return [
+        json_value_to_data(json_key, json_value)
+        for json_key, json_value in json_object.items()
+    ]
+
+
+def json_value_to_data(json_key: str, json_value: Any) -> Data:
+    """
+    Turns one value of a JSON object into Data.
+
+    Args:
+        json_key: The key of the value in the object.
+        json_value: The value.
+
+    Returns:
+        A DataInteger for a whole number, a DataFloat for another number and a
+        DataError if the value is not a number.
+    """
+    try:
+        number = to_number(json_value)
+    except ValueError as error:
+        return DataError.from_exception(json_key, error)
+    is_whole_number = isinstance(number, int)
+    if is_whole_number:
+        return DataInteger(key=json_key, value=cast(int, number))
+    return DataFloat(key=json_key, value=number)
 
 
 def extract_object(line: str) -> dict[str, Any] | None:
@@ -172,18 +219,33 @@ def extract_object(line: str) -> dict[str, Any] | None:
     Returns:
         The object, or None if the line has no valid JSON object.
     """
-    start = line.find("{")
-    end = line.rfind("}")
-    if start == -1 or end < start:
+    first_brace_position = line.find("{")
+    last_brace_position = line.rfind("}")
+    has_no_braces = first_brace_position == -1
+    has_closing_brace_before_opening = last_brace_position < first_brace_position
+    has_no_object = has_no_braces or has_closing_brace_before_opening
+    if has_no_object:
         return None
-    candidate = line[start : end + 1]
-    for text in (candidate, candidate.replace('""', '"')):
-        try:
-            parsed = json.loads(text)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(parsed, dict):
-            return parsed
+    candidate = line[first_brace_position : last_brace_position + 1]
+    for candidate_text in (candidate, candidate.replace('""', '"')):
+        parsed_object = parse_json_object(candidate_text)
+        has_found_object = parsed_object is not None
+        if has_found_object:
+            return parsed_object
+    return None
+
+
+def parse_json_object(text: str) -> dict[str, Any] | None:
+    """
+    Returns the JSON object written in the text, or None if it is not a JSON object.
+    """
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    is_object = isinstance(parsed, dict)
+    if is_object:
+        return cast(dict[str, Any], parsed)
     return None
 
 
@@ -198,13 +260,17 @@ def to_number(value: Any) -> int | float:
     """
     number: int | float | None = None
     is_boolean = isinstance(value, bool)
-    if isinstance(value, str):
+    is_text = isinstance(value, str)
+    is_numeric_type = isinstance(value, int | float) and not is_boolean
+    if is_text:
         number = parse_number_text(value)
-    elif isinstance(value, int | float) and not is_boolean:
+    elif is_numeric_type:
         number = value
-    if number is None or not math.isfinite(number):
+    is_number_missing = number is None
+    is_number_not_finite = is_number_missing or not math.isfinite(cast(float, number))
+    if is_number_not_finite:
         raise ValueError(f"not a number: {value!r}")
-    return number
+    return cast(int | float, number)
 
 
 def parse_number_text(text: str) -> int | float | None:

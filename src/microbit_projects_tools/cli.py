@@ -25,6 +25,7 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import cast
 
 import httpx
 import serial
@@ -32,7 +33,11 @@ import serial
 from microbit_projects_tools import messages
 from microbit_projects_tools.models.data import Data
 from microbit_projects_tools.pipeline import DataPipeline
-from microbit_projects_tools.ports import find_microbit_ports, list_serial_ports
+from microbit_projects_tools.ports import (
+    SerialPortInfo,
+    find_microbit_ports,
+    list_serial_ports,
+)
 from microbit_projects_tools.readers.serial_port import MICROBIT_BAUD_RATE
 from microbit_projects_tools.senders.thingspeak import SendReport
 from microbit_projects_tools.traffic import BYTES_PER_MEGABYTE, TrafficMeter
@@ -49,20 +54,21 @@ PROGRAM_NAME = "estacion-thingspeak"
 API_KEY_ENV = "THINGSPEAK_API_KEY"
 
 
-def interval(text: str) -> float:
+def parse_interval_in_seconds(text: str) -> float:
     """
     Parses --intervalo, refusing values below what ThingSpeak accepts.
     """
     try:
-        value = float(text)
+        seconds = float(text)
     except ValueError:
         raise argparse.ArgumentTypeError(f"no es un número: {text!r}") from None
-    if value < MINIMUM_INTERVAL_S:
+    is_interval_too_short = seconds < MINIMUM_INTERVAL_S
+    if is_interval_too_short:
         raise argparse.ArgumentTypeError(
             f"tiene que ser {MINIMUM_INTERVAL_S:g} o más: ThingSpeak tira los datos "
             "que llegan más deprisa"
         )
-    return value
+    return seconds
 
 
 def add_shared_arguments(command: argparse.ArgumentParser) -> None:
@@ -91,7 +97,18 @@ def build_parser() -> argparse.ArgumentParser:
         description="Sube a ThingSpeak las medidas de la estación meteorológica.",
     )
     commands = parser.add_subparsers(dest="command", required=True, metavar="ORDEN")
+    add_file_command(commands)
+    add_usb_command(commands)
+    add_ports_command(commands)
+    return parser
 
+
+def add_file_command(
+    commands: "argparse._SubParsersAction[argparse.ArgumentParser]",
+) -> None:
+    """
+    Adds the order "fichero", which uploads the lines of a data file.
+    """
     file_command = commands.add_parser(
         "fichero",
         help="sube las líneas de un fichero de datos",
@@ -108,12 +125,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     file_command.add_argument(
         "--intervalo",
-        type=interval,
+        type=parse_interval_in_seconds,
         default=DEFAULT_INTERVAL_S,
         help=f"segundos entre dos subidas (por defecto {DEFAULT_INTERVAL_S:g}, "
         f"mínimo {MINIMUM_INTERVAL_S:g})",
     )
 
+
+def add_usb_command(
+    commands: "argparse._SubParsersAction[argparse.ArgumentParser]",
+) -> None:
+    """
+    Adds the order "usb", which uploads what the micro:bit writes to its USB port.
+    """
     usb_command = commands.add_parser(
         "usb",
         help="sube las medidas que la micro:bit escribe por el cable USB",
@@ -128,13 +152,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="puerto de la micro:bit, por ejemplo COM3",
     )
 
+
+def add_ports_command(
+    commands: "argparse._SubParsersAction[argparse.ArgumentParser]",
+) -> None:
+    """
+    Adds the order "puertos", which tells which USB port is the micro:bit.
+    """
     commands.add_parser(
         "puertos",
         help="busca el puerto USB en el que está la micro:bit",
         description="Escribe los puertos USB del ordenador y dice cuál es la micro:bit. "
         "Ese es el nombre (por ejemplo COM3) que hay que dar a la orden usb.",
     )
-    return parser
 
 
 class SpanishConsoleHandler(logging.Handler):
@@ -149,9 +179,9 @@ class SpanishConsoleHandler(logging.Handler):
         """
         Writes what messages.describe_record says about the record, if anything.
         """
-        text = messages.describe_record(record)
-        if text:
-            print(text, file=sys.stderr, flush=True)
+        message_text = messages.describe_record(record)
+        if message_text:
+            print(message_text, file=sys.stderr, flush=True)
 
 
 class ConsoleReporter:
@@ -194,12 +224,14 @@ class ConsoleReporter:
         """
         The seconds between two messages: the fixed ones, or the measured average.
         """
-        if self.fixed_seconds_between_messages is not None:
+        is_interval_fixed = self.fixed_seconds_between_messages is not None
+        has_too_few_reports_to_measure = len(self.report_times) < 2
+        if is_interval_fixed:
             return self.fixed_seconds_between_messages
-        if len(self.report_times) < 2:
+        if has_too_few_reports_to_measure:
             return None
-        elapsed = self.report_times[-1] - self.report_times[0]
-        return elapsed / (len(self.report_times) - 1)
+        seconds_elapsed = self.report_times[-1] - self.report_times[0]
+        return seconds_elapsed / (len(self.report_times) - 1)
 
     def on_report(self, report: SendReport) -> None:
         """
@@ -207,12 +239,13 @@ class ConsoleReporter:
         """
         self.report_times.append(self.clock())
         self.write(messages.describe_report(report, self.meter))
-        if self.seconds_between_messages:
-            daily = self.meter.estimate_daily_bytes(self.seconds_between_messages)
+        seconds_between_messages = self.seconds_between_messages
+        if seconds_between_messages:
+            daily_bytes = self.meter.estimate_daily_bytes(seconds_between_messages)
             self.write(
                 "  Al día, a este ritmo: "
-                f"{messages.format_bytes(daily)} "
-                f"({messages.format_number(daily / BYTES_PER_MEGABYTE, 2)} MB)."
+                f"{messages.format_bytes(daily_bytes)} "
+                f"({messages.format_number(daily_bytes / BYTES_PER_MEGABYTE, 2)} MB)."
             )
 
     def on_data(self, data: list[Data]) -> None:
@@ -221,9 +254,10 @@ class ConsoleReporter:
         send it.
         """
         problems = messages.describe_data_errors(data)
-        for text in problems:
-            if text not in self.last_problems:
-                self.write_problem(text)
+        for problem_text in problems:
+            is_new_problem = problem_text not in self.last_problems
+            if is_new_problem:
+                self.write_problem(problem_text)
         self.last_problems = problems
 
     def on_end_of_file(self, data: list[Data]) -> None:
@@ -231,7 +265,9 @@ class ConsoleReporter:
         Tells, once, that a file has no lines left, with the use of data.
         """
         is_first_time = not self.has_told_end_of_file
-        if is_first_time and is_end_of_file(data):
+        is_file_used_up = is_end_of_file(data)
+        should_tell_end_of_file = is_first_time and is_file_used_up
+        if should_tell_end_of_file:
             self.has_told_end_of_file = True
             self.write("No quedan líneas por enviar.")
             self.print_summary()
@@ -240,7 +276,8 @@ class ConsoleReporter:
         """
         Tells how much data the messages used.
         """
-        if self.meter.request_count == 0:
+        has_sent_nothing = self.meter.request_count == 0
+        if has_sent_nothing:
             return
         for line in messages.describe_traffic_summary(
             self.meter, self.seconds_between_messages
@@ -346,7 +383,8 @@ def tell_serial_ports() -> int:
     """
     ports = list_serial_ports()
     microbits = find_microbit_ports(ports)
-    if not ports:
+    has_no_ports = not ports
+    if has_no_ports:
         print(
             "No veo ningún puerto USB. Enchufa la micro:bit con un cable de datos.",
             flush=True,
@@ -354,19 +392,28 @@ def tell_serial_ports() -> int:
         return 1
     for port in ports:
         print(port.label, flush=True)
-    if len(microbits) == 1:
-        print(f"La micro:bit está en {microbits[0].device}.", flush=True)
-    elif microbits:
-        print(
-            "Hay varias micro:bit enchufadas. Desenchufa las que no uses.", flush=True
-        )
-    else:
-        print(
-            "Ninguno de esos puertos parece una micro:bit. Prueba con otro cable: "
-            "tiene que ser de datos, no solo de carga.",
-            flush=True,
-        )
-    return 0 if len(microbits) == 1 else 1
+    print(describe_microbits_found(microbits), flush=True)
+    is_exactly_one_microbit = len(microbits) == 1
+    return 0 if is_exactly_one_microbit else 1
+
+
+def describe_microbits_found(microbits: list[SerialPortInfo]) -> str:
+    """
+    Returns what to tell the user about the micro:bit ports that were found.
+
+    Args:
+        microbits: The ports that are a micro:bit.
+    """
+    is_exactly_one_microbit = len(microbits) == 1
+    has_several_microbits = len(microbits) > 1
+    if is_exactly_one_microbit:
+        return f"La micro:bit está en {microbits[0].device}."
+    if has_several_microbits:
+        return "Hay varias micro:bit enchufadas. Desenchufa las que no uses."
+    return (
+        "Ninguno de esos puertos parece una micro:bit. Prueba con otro cable: "
+        "tiene que ser de datos, no solo de carga."
+    )
 
 
 END_OF_FILE_CHECK_INTERVAL_S = 0.2
@@ -389,9 +436,12 @@ async def run_until_stopped_or_end_of_file(
     """
     pipeline_task = asyncio.create_task(pipeline.run())
     try:
-        while not pipeline_task.done():
-            has_to_stop = stops_at_end_of_file and reporter.has_told_end_of_file
-            if has_to_stop:
+        while True:
+            is_pipeline_finished = pipeline_task.done()
+            if is_pipeline_finished:
+                break
+            should_stop_now = stops_at_end_of_file and reporter.has_told_end_of_file
+            if should_stop_now:
                 return
             await asyncio.sleep(END_OF_FILE_CHECK_INTERVAL_S)
         pipeline_task.result()
@@ -399,6 +449,115 @@ async def run_until_stopped_or_end_of_file(
         pipeline_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await pipeline_task
+
+
+def start_file_upload(
+    arguments: argparse.Namespace, api_key: str, reporter: ConsoleReporter
+) -> DataPipeline:
+    """
+    Checks the data file, tells what is going to happen and builds its pipeline.
+
+    Args:
+        arguments: The arguments of the order "fichero".
+        api_key: The write API key of the channel.
+        reporter: Tells the user what happens.
+    """
+    tell_file_verification(arguments.fichero)
+    pipeline = build_file_pipeline(
+        channel_id=arguments.canal,
+        api_key=api_key,
+        file_path=arguments.fichero,
+        reporter=reporter,
+        interval_s=arguments.intervalo,
+    )
+    print(
+        f"Subiendo {arguments.fichero} al canal {arguments.canal}, una línea cada "
+        f"{arguments.intervalo:g} segundos. Pulsa Ctrl+C para parar.",
+        flush=True,
+    )
+    return pipeline
+
+
+def start_usb_upload(
+    arguments: argparse.Namespace, api_key: str, reporter: ConsoleReporter
+) -> DataPipeline | None:
+    """
+    Checks that the port opens, tells what is going to happen and builds its pipeline.
+
+    Args:
+        arguments: The arguments of the order "usb".
+        api_key: The write API key of the channel.
+        reporter: Tells the user what happens.
+
+    Returns:
+        The pipeline, or None if the port cannot be opened (it is told to the user).
+    """
+    can_open_port = port_can_be_opened(arguments.puerto)
+    if not can_open_port:
+        print(
+            f"No puedo abrir el puerto {arguments.puerto}. Comprueba el cable y "
+            "el nombre del puerto, y cierra MakeCode en el navegador.",
+            file=sys.stderr,
+            flush=True,
+        )
+        return None
+    pipeline = build_serial_pipeline(
+        channel_id=arguments.canal,
+        api_key=api_key,
+        port=arguments.puerto,
+        reporter=reporter,
+    )
+    print(
+        f"Leyendo la micro:bit en {arguments.puerto} y subiendo al canal "
+        f"{arguments.canal} cada línea que llegue. Pulsa Ctrl+C para parar.",
+        flush=True,
+    )
+    return pipeline
+
+
+def read_api_key_or_exit(
+    parser: argparse.ArgumentParser, arguments: argparse.Namespace
+) -> str:
+    """
+    Returns the write API key, from --clave or from the environment.
+
+    Exits with status 2 and a message if there is none.
+    """
+    api_key: str = arguments.clave or os.environ.get(API_KEY_ENV) or ""
+    is_api_key_missing = not api_key
+    if is_api_key_missing:
+        parser.error(f"falta la clave: usa --clave o la variable {API_KEY_ENV}")
+    return api_key
+
+
+def exit_if_data_file_is_missing(
+    parser: argparse.ArgumentParser, arguments: argparse.Namespace
+) -> None:
+    """
+    Exits with status 2 and a message if the order is "fichero" and the file does not
+    exist.
+    """
+    is_file_command = arguments.command == "fichero"
+    is_file_missing = is_file_command and not arguments.fichero.is_file()
+    if is_file_missing:
+        parser.error(f"no encuentro el fichero {arguments.fichero}")
+
+
+def run_pipeline_until_ctrl_c(
+    pipeline: DataPipeline, reporter: ConsoleReporter, stops_at_end_of_file: bool
+) -> None:
+    """
+    Runs the pipeline; on Ctrl+C tells "Parado." and the use of data.
+    """
+    try:
+        asyncio.run(
+            run_until_stopped_or_end_of_file(
+                pipeline, reporter, stops_at_end_of_file=stops_at_end_of_file
+            )
+        )
+    except KeyboardInterrupt:
+        print("Parado.", flush=True)
+        reporter.print_summary()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -411,69 +570,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     """
     parser = build_parser()
     arguments = parser.parse_args(argv)
-    if arguments.command == "puertos":
+    is_ports_command = arguments.command == "puertos"
+    if is_ports_command:
         return tell_serial_ports()
 
-    api_key = arguments.clave or os.environ.get(API_KEY_ENV)
-    if not api_key:
-        parser.error(f"falta la clave: usa --clave o la variable {API_KEY_ENV}")
+    api_key = read_api_key_or_exit(parser, arguments)
+    exit_if_data_file_is_missing(parser, arguments)
+    logging.basicConfig(level=logging.WARNING, handlers=[SpanishConsoleHandler()])
 
     is_file_command = arguments.command == "fichero"
-    if is_file_command and not arguments.fichero.is_file():
-        parser.error(f"no encuentro el fichero {arguments.fichero}")
-
-    logging.basicConfig(level=logging.WARNING, handlers=[SpanishConsoleHandler()])
     reporter = ConsoleReporter(
         meter=TrafficMeter(),
         seconds_between_messages=arguments.intervalo if is_file_command else None,
     )
-
+    pipeline: DataPipeline | None
     if is_file_command:
-        tell_file_verification(arguments.fichero)
-        pipeline = build_file_pipeline(
-            channel_id=arguments.canal,
-            api_key=api_key,
-            file_path=arguments.fichero,
-            reporter=reporter,
-            interval_s=arguments.intervalo,
-        )
-        print(
-            f"Subiendo {arguments.fichero} al canal {arguments.canal}, una línea cada "
-            f"{arguments.intervalo:g} segundos. Pulsa Ctrl+C para parar.",
-            flush=True,
-        )
+        pipeline = start_file_upload(arguments, api_key, reporter)
     else:
-        if not port_can_be_opened(arguments.puerto):
-            print(
-                f"No puedo abrir el puerto {arguments.puerto}. Comprueba el cable y "
-                "el nombre del puerto, y cierra MakeCode en el navegador.",
-                file=sys.stderr,
-                flush=True,
-            )
-            return 1
-        pipeline = build_serial_pipeline(
-            channel_id=arguments.canal,
-            api_key=api_key,
-            port=arguments.puerto,
-            reporter=reporter,
-        )
-        print(
-            f"Leyendo la micro:bit en {arguments.puerto} y subiendo al canal "
-            f"{arguments.canal} cada línea que llegue. Pulsa Ctrl+C para parar.",
-            flush=True,
-        )
-
-    try:
-        asyncio.run(
-            run_until_stopped_or_end_of_file(
-                pipeline, reporter, stops_at_end_of_file=is_file_command
-            )
-        )
-    except KeyboardInterrupt:
-        print("Parado.", flush=True)
-        reporter.print_summary()
+        pipeline = start_usb_upload(arguments, api_key, reporter)
+    has_no_pipeline = pipeline is None
+    if has_no_pipeline:
+        return 1
+    run_pipeline_until_ctrl_c(cast(DataPipeline, pipeline), reporter, is_file_command)
     return 0
 
 
-if __name__ == "__main__":
+is_run_as_script = __name__ == "__main__"
+if is_run_as_script:
     raise SystemExit(main())

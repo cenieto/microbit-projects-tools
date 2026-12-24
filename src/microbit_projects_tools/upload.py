@@ -19,6 +19,7 @@ instructions of microbit-projects.
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, cast
 
 import httpx
 
@@ -62,12 +63,14 @@ def check_api_key(api_key: str) -> str:
     Raises:
         UploadSettingsError: If it is empty or has spaces inside.
     """
-    key = api_key.strip()
-    if not key:
+    stripped_key = api_key.strip()
+    is_key_empty = not stripped_key
+    has_spaces_inside = any(character.isspace() for character in stripped_key)
+    if is_key_empty:
         raise UploadSettingsError("Falta la clave de escritura (Write API Key).")
-    if any(character.isspace() for character in key):
+    if has_spaces_inside:
         raise UploadSettingsError("La clave de escritura no puede tener espacios.")
-    return key
+    return stripped_key
 
 
 def check_channel_id(text: str | int) -> int:
@@ -84,7 +87,8 @@ def check_channel_id(text: str | int) -> int:
             "El número del canal (Channel ID) tiene que ser un número, por ejemplo "
             "1234567."
         ) from None
-    if channel_id <= 0:
+    is_channel_id_not_positive = channel_id <= 0
+    if is_channel_id_not_positive:
         raise UploadSettingsError("El número del canal (Channel ID) no es válido.")
     return channel_id
 
@@ -97,17 +101,18 @@ def check_interval(text: str | float) -> float:
         UploadSettingsError: If it is not a number or is below MINIMUM_INTERVAL_S.
     """
     try:
-        value = float(str(text).strip().replace(",", "."))
+        seconds = float(str(text).strip().replace(",", "."))
     except ValueError:
         raise UploadSettingsError(
             f"Los segundos entre envíos tienen que ser un número, no {text!r}."
         ) from None
-    if not value >= MINIMUM_INTERVAL_S:
+    is_interval_too_short = not seconds >= MINIMUM_INTERVAL_S
+    if is_interval_too_short:
         raise UploadSettingsError(
             f"Los segundos entre envíos tienen que ser {MINIMUM_INTERVAL_S:g} o más: "
             "ThingSpeak tira los datos que llegan más deprisa."
         )
-    return value
+    return seconds
 
 
 def check_file(path: str | Path) -> Path:
@@ -117,10 +122,12 @@ def check_file(path: str | Path) -> Path:
     Raises:
         UploadSettingsError: If no file is given or it does not exist.
     """
-    if not str(path).strip():
+    is_path_empty = not str(path).strip()
+    if is_path_empty:
         raise UploadSettingsError("Elige el fichero de datos.")
     file_path = Path(path)
-    if not file_path.is_file():
+    does_file_exist = file_path.is_file()
+    if not does_file_exist:
         raise UploadSettingsError(f"No encuentro el fichero {file_path}.")
     return file_path
 
@@ -220,10 +227,12 @@ def build_usb_pipeline(
     Raises:
         UploadSettingsError: If the port or the API key are wrong.
     """
-    if not port.strip():
+    port_name = port.strip()
+    is_port_name_empty = not port_name
+    if is_port_name_empty:
         raise UploadSettingsError("Elige el puerto de la micro:bit, por ejemplo COM3.")
     return assemble_pipeline(
-        source=SerialPortReaderConfig(port=port.strip()),
+        source=SerialPortReaderConfig(port=port_name),
         api_key=api_key,
         interval_s=USB_READ_INTERVAL_S,
         channel_id=channel_id,
@@ -260,25 +269,52 @@ def assemble_pipeline(
         on_report: Called after each stored update with the answer of ThingSpeak.
         meter: Counts the bytes of the updates.
     """
-    senders: list[SenderAbstract] = [
-        ThingSpeakSender(
-            ThingSpeakSenderConfig(
-                channel_id=channel_id, api_key=check_api_key(api_key)
-            ),
-            transport=transport,
-            on_entry=on_entry,
-            on_report=on_report,
-            meter=meter,
-        )
-    ]
-    if on_data is not None:
-        senders.append(CallbackSender(on_data))
-
+    senders = build_senders(
+        api_key, channel_id, transport, on_entry, on_data, on_report, meter
+    )
     return DataPipeline(
         config=DataPipelineConfig(interval_s=interval_s),
         reader=build_reader(source),
         senders=senders,
     )
+
+
+def build_senders(
+    api_key: str,
+    channel_id: int | None,
+    transport: httpx.AsyncBaseTransport | None,
+    on_entry: Callable[[str, dict[str, str]], None] | None,
+    on_data: Callable[[list[Data]], None] | None,
+    on_report: Callable[[SendReport], None] | None,
+    meter: TrafficMeter | None,
+) -> list[SenderAbstract]:
+    """
+    Builds the ThingSpeak sender and, if on_data is given, the sender that calls it.
+
+    Args:
+        api_key: The write API key of the channel.
+        channel_id: The ThingSpeak channel, only for the logs.
+        transport: HTTP transport for ThingSpeak.
+        on_entry: Called after each stored update.
+        on_data: Called with the data of each cycle.
+        on_report: Called after each stored update with the answer of ThingSpeak.
+        meter: Counts the bytes of the updates.
+
+    Raises:
+        UploadSettingsError: If the API key is wrong.
+    """
+    thingspeak_sender = ThingSpeakSender(
+        ThingSpeakSenderConfig(channel_id=channel_id, api_key=check_api_key(api_key)),
+        transport=transport,
+        on_entry=on_entry,
+        on_report=on_report,
+        meter=meter,
+    )
+    senders: list[SenderAbstract] = [thingspeak_sender]
+    has_data_listener = on_data is not None
+    if has_data_listener:
+        senders.append(CallbackSender(cast(Callable[[list[Data]], None], on_data)))
+    return senders
 
 
 def is_end_of_file(data: list[Data]) -> bool:
@@ -304,7 +340,9 @@ class FileVerification:
         """
         Tells whether the file has data and nothing wrong.
         """
-        return self.line_count > 0 and not self.problems
+        has_data = self.line_count > 0
+        has_no_problems = not self.problems
+        return has_data and has_no_problems
 
 
 MAXIMUM_PROBLEMS_LISTED = 5
@@ -325,42 +363,94 @@ def verify_data_file(path: Path) -> FileVerification:
         How many lines have data and what is wrong. At most MAXIMUM_PROBLEMS_LISTED
         problems are given.
     """
-    result = FileVerification()
-    keys_told: set[str] = set()
+    verification = FileVerification()
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError as error:
-        result.problems.append(f"No puedo leer el fichero: {error.strerror or error}.")
-        return result
+        verification.problems.append(
+            f"No puedo leer el fichero: {error.strerror or error}."
+        )
+        return verification
 
-    for line_number, line in enumerate(text.splitlines(), start=1):
-        if line.strip() in JSON_LIST_LINES:
-            continue
-        json_object = extract_object(line)
-        if json_object is None:
-            result.problems.append(
-                f"La línea {line_number} no tiene datos JSON. Mira si falta una "
-                "coma, una comilla o una llave."
+    keys_already_told: set[str] = set()
+    for line_number, line_text in enumerate(text.splitlines(), start=1):
+        verify_line_of_data_file(
+            line_number, line_text, verification, keys_already_told
+        )
+
+    has_no_data_and_no_problems = (
+        verification.line_count == 0 and not verification.problems
+    )
+    if has_no_data_and_no_problems:
+        verification.problems.append("El fichero no tiene ninguna línea con datos.")
+    del verification.problems[MAXIMUM_PROBLEMS_LISTED:]
+    return verification
+
+
+def verify_line_of_data_file(
+    line_number: int,
+    line_text: str,
+    verification: FileVerification,
+    keys_already_told: set[str],
+) -> None:
+    """
+    Checks one line of a data file and adds what is wrong to the verification.
+
+    Args:
+        line_number: The number of the line in the file, starting at 1.
+        line_text: The text of the line.
+        verification: Where the lines with data and the problems are added up.
+        keys_already_told: The wrong keys that already have a problem; it is added to.
+    """
+    is_json_list_punctuation = line_text.strip() in JSON_LIST_LINES
+    if is_json_list_punctuation:
+        return
+    json_object = extract_object(line_text)
+    has_no_object = json_object is None
+    if has_no_object:
+        verification.problems.append(
+            f"La línea {line_number} no tiene datos JSON. Mira si falta una "
+            "coma, una comilla o una llave."
+        )
+        return
+    verification.line_count += 1
+    for key, value in cast(dict[str, Any], json_object).items():
+        verify_key_and_value_of_data_file(
+            line_number, key, value, verification, keys_already_told
+        )
+
+
+def verify_key_and_value_of_data_file(
+    line_number: int,
+    key: str,
+    value: Any,
+    verification: FileVerification,
+    keys_already_told: set[str],
+) -> None:
+    """
+    Checks that a key is a ThingSpeak field and its value a number, and adds what is
+    wrong to the verification. A wrong key is told only once.
+
+    Args:
+        line_number: The number of the line that holds the key.
+        key: The key of the JSON object.
+        value: The value of the key.
+        verification: Where the problems are added.
+        keys_already_told: The wrong keys that already have a problem; it is added to.
+    """
+    is_field = is_field_key(key)
+    is_key_already_told = key in keys_already_told
+    if not is_field:
+        if not is_key_already_told:
+            keys_already_told.add(key)
+            verification.problems.append(
+                f"La clave {key!r} no es un campo de ThingSpeak: tiene que "
+                "ser field1, field2... hasta field8."
             )
-            continue
-        result.line_count += 1
-        for key, value in json_object.items():
-            if not is_field_key(key):
-                if key not in keys_told:
-                    keys_told.add(key)
-                    result.problems.append(
-                        f"La clave {key!r} no es un campo de ThingSpeak: tiene que "
-                        "ser field1, field2... hasta field8."
-                    )
-                continue
-            try:
-                to_number(value)
-            except ValueError:
-                result.problems.append(
-                    f"En la línea {line_number}, el valor de {key} no es un número."
-                )
-
-    if result.line_count == 0 and not result.problems:
-        result.problems.append("El fichero no tiene ninguna línea con datos.")
-    del result.problems[MAXIMUM_PROBLEMS_LISTED:]
-    return result
+        return
+    try:
+        to_number(value)
+    except ValueError:
+        verification.problems.append(
+            f"En la línea {line_number}, el valor de {key} no es un número."
+        )

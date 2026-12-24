@@ -27,5 +27,6 @@ def main() -> None:
         print("Stopped.")
 
 
-if __name__ == "__main__":
+is_run_as_script = __name__ == "__main__"
+if is_run_as_script:
     main()

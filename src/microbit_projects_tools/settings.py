@@ -106,7 +106,8 @@ class Settings(BaseSettings):
         """
         Treats an empty value (``transformers:`` with nothing under it) as no transformers.
         """
-        return [] if value is None else value
+        is_value_missing = value is None
+        return [] if is_value_missing else value
 
     @classmethod
     def settings_customise_sources(

@@ -1,7 +1,7 @@
 import asyncio
 import sys
 from pathlib import Path
-from typing import Literal
+from typing import BinaryIO, Literal
 
 from pydantic import Field
 
@@ -9,6 +9,9 @@ from microbit_projects_tools.readers.abcs import (
     DataReaderAbstractConfig,
     DataReaderBase,
 )
+
+CAN_LOCK_FILES = sys.platform != "win32"
+"""Whether the platform has fcntl to lock the file; Windows does not."""
 
 if sys.platform != "win32":
     import fcntl
@@ -72,20 +75,37 @@ class TextFileReader(DataReaderBase):
         which has no fcntl, the file is rewritten without a lock.
         """
         with self.config.file_path.open("r+b") as file:
-            if sys.platform != "win32":
+            if CAN_LOCK_FILES:
                 fcntl.flock(file, fcntl.LOCK_EX)
             try:
-                content = file.read()
-                if not content:
-                    raise EOFError(f"{self.config.file_path} is empty")
-
-                first_line, _, rest = content.partition(b"\n")
-                file.seek(0)
-                file.write(rest)
-                file.truncate()
-                file.flush()
+                first_line = self._take_first_line_out_of_open_file(file)
             finally:
-                if sys.platform != "win32":
+                if CAN_LOCK_FILES:
                     fcntl.flock(file, fcntl.LOCK_UN)
 
         return first_line.removesuffix(b"\r").decode("utf-8")
+
+    def _take_first_line_out_of_open_file(self, file: BinaryIO) -> bytes:
+        """
+        Cuts the first line out of the open file, rewriting the rest in place.
+
+        Args:
+            file: The file, open for reading and writing in binary mode.
+
+        Returns:
+            The first line, without its line ending.
+
+        Raises:
+            EOFError: If the file is empty.
+        """
+        content = file.read()
+        is_file_empty = not content
+        if is_file_empty:
+            raise EOFError(f"{self.config.file_path} is empty")
+
+        first_line, _, rest = content.partition(b"\n")
+        file.seek(0)
+        file.write(rest)
+        file.truncate()
+        file.flush()
+        return first_line

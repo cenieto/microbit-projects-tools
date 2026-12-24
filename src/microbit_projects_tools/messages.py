@@ -7,6 +7,7 @@ without the technical details of the logs.
 
 import logging
 from collections.abc import Mapping
+from typing import Any, cast
 
 import httpx
 
@@ -28,19 +29,24 @@ def describe_error(error: BaseException) -> str:
     """
     Returns what to tell the user when an upload to ThingSpeak fails.
     """
-    if isinstance(error, ThingSpeakError):
+    is_write_rejected_by_thingspeak = isinstance(error, ThingSpeakError)
+    is_http_status_error = isinstance(error, httpx.HTTPStatusError)
+    is_timeout = isinstance(error, httpx.TimeoutException)
+    is_transport_error = isinstance(error, httpx.TransportError)
+    if is_write_rejected_by_thingspeak:
         return (
             "ThingSpeak no ha guardado los datos. Revisa la clave de escritura: tiene "
             "que ser la Write API Key del canal."
         )
-    if isinstance(error, httpx.HTTPStatusError):
+    if is_http_status_error:
+        status_code = cast(httpx.HTTPStatusError, error).response.status_code
         return (
-            f"ThingSpeak ha contestado con un error ({error.response.status_code}). "
+            f"ThingSpeak ha contestado con un error ({status_code}). "
             "Prueba otra vez dentro de un rato."
         )
-    if isinstance(error, httpx.TimeoutException):
+    if is_timeout:
         return "ThingSpeak tarda demasiado en contestar. ¿Va bien internet?"
-    if isinstance(error, httpx.TransportError):
+    if is_transport_error:
         return "No puedo conectar con ThingSpeak. ¿Hay internet?"
     return f"Ha fallado el envío: {error}"
 
@@ -49,16 +55,25 @@ def describe_record(record: logging.LogRecord) -> str | None:
     """
     Returns what to tell the user about a log record, or None to say nothing.
     """
-    if record.levelno < logging.WARNING:
+    message_text = str(record.msg)
+    is_below_warning = record.levelno < logging.WARNING
+    exception_of_record = record.exc_info[1] if record.exc_info else None
+    has_exception = exception_of_record is not None
+    is_skipped_line = record.msg == SKIPPED_LINE_MESSAGE and isinstance(
+        record.args, tuple
+    )
+    is_file_shortened = "got shorter" in message_text
+    is_cycle_overrun = "longer than interval_s" in message_text
+    if is_below_warning:
         return None
-    if record.exc_info and record.exc_info[1] is not None:
-        return describe_error(record.exc_info[1])
-    if record.msg == SKIPPED_LINE_MESSAGE and isinstance(record.args, tuple):
-        line_number = record.args[1]
+    if has_exception:
+        return describe_error(cast(BaseException, exception_of_record))
+    if is_skipped_line:
+        line_number = cast(tuple[Any, ...], record.args)[1]
         return f"La línea {line_number} del fichero no tiene datos JSON: me la salto."
-    if "got shorter" in str(record.msg):
+    if is_file_shortened:
         return "El fichero ha cambiado: lo leo otra vez desde el principio."
-    if "longer than interval_s" in str(record.msg):
+    if is_cycle_overrun:
         return None
     return record.getMessage()
 
@@ -67,20 +82,24 @@ def describe_data_errors(data: list[Data]) -> list[str]:
     """
     Returns a message for each value of the file that could not be read.
     """
-    messages: list[str] = []
-    for item in data:
-        if not isinstance(item, DataError):
-            continue
-        if item.key == FILE_READER_KEY:
-            messages.append(f"No puedo leer el fichero: {item.value}")
-        elif item.key == SERIAL_PORT_KEY:
-            messages.append(
-                "No puedo leer el puerto de la micro:bit. Comprueba el cable y cierra "
-                "MakeCode en el navegador, que puede estar usándolo."
-            )
-        else:
-            messages.append(f"El valor de {item.key} no es un número: me lo salto.")
-    return messages
+    errors = [item for item in data if isinstance(item, DataError)]
+    return [describe_data_error(error) for error in errors]
+
+
+def describe_data_error(error: DataError) -> str:
+    """
+    Returns the message for one value of the file or the port that could not be read.
+    """
+    is_file_unreadable = error.key == FILE_READER_KEY
+    is_port_unreadable = error.key == SERIAL_PORT_KEY
+    if is_file_unreadable:
+        return f"No puedo leer el fichero: {error.value}"
+    if is_port_unreadable:
+        return (
+            "No puedo leer el puerto de la micro:bit. Comprueba el cable y cierra "
+            "MakeCode en el navegador, que puede estar usándolo."
+        )
+    return f"El valor de {error.key} no es un número: me lo salto."
 
 
 def describe_entry(entry: str, fields: Mapping[str, str]) -> str:
@@ -91,8 +110,11 @@ def describe_entry(entry: str, fields: Mapping[str, str]) -> str:
         entry: The entry number ThingSpeak gave the update.
         fields: The fields sent, e.g. {"field2": "21.0"}.
     """
-    parts = [f"{field}={short_number(value)}" for field, value in fields.items()]
-    return f"Entrada {entry} subida: " + ", ".join(parts)
+    field_descriptions = [
+        f"{field_name}={short_number(field_value)}"
+        for field_name, field_value in fields.items()
+    ]
+    return f"Entrada {entry} subida: " + ", ".join(field_descriptions)
 
 
 def short_number(value: str) -> str:
@@ -104,7 +126,10 @@ def short_number(value: str) -> str:
         number = float(value)
     except ValueError:
         return value
-    return f"{number:.15g}" if number.is_integer() else f"{number:g}"
+    is_whole_number = number.is_integer()
+    if is_whole_number:
+        return f"{number:.15g}"
+    return f"{number:g}"
 
 
 def format_number(value: float, decimals: int) -> str:
@@ -120,9 +145,11 @@ def format_bytes(byte_count: float) -> str:
 
     1 KB are 1000 bytes and 1 MB are 1000000 bytes, as data plans count them.
     """
-    if byte_count >= BYTES_PER_MEGABYTE:
+    is_megabyte_or_more = byte_count >= BYTES_PER_MEGABYTE
+    is_kilobyte_or_more = byte_count >= BYTES_PER_KILOBYTE
+    if is_megabyte_or_more:
         return f"{format_number(byte_count / BYTES_PER_MEGABYTE, 3)} MB"
-    if byte_count >= BYTES_PER_KILOBYTE:
+    if is_kilobyte_or_more:
         return f"{format_number(byte_count / BYTES_PER_KILOBYTE, 2)} KB"
     return f"{byte_count:.0f} bytes"
 
@@ -139,14 +166,26 @@ def describe_report(report: SendReport, meter: TrafficMeter | None = None) -> st
     """
     text = describe_entry(report.entry, report.fields)
     text += f" ({report.scheme.upper()} {report.status_code}"
-    if meter is not None:
-        used = meter.take_bytes_since_last_report()
-        text += (
-            f"; este mensaje ha gastado {format_bytes(used)}, "
-            f"media {format_bytes(meter.average_bytes_per_request)} por mensaje, "
-            f"total {format_bytes(meter.total_bytes)}"
-        )
+    has_meter = meter is not None
+    if has_meter:
+        text += describe_bytes_used_by_message(cast(TrafficMeter, meter))
     return text + ")"
+
+
+def describe_bytes_used_by_message(meter: TrafficMeter) -> str:
+    """
+    Returns what the last message used, the average and the total, to go inside the
+    parentheses of the message of an update.
+
+    Args:
+        meter: Counts the bytes; this call takes the bytes used since the last one.
+    """
+    bytes_used_by_message = meter.take_bytes_since_last_report()
+    return (
+        f"; este mensaje ha gastado {format_bytes(bytes_used_by_message)}, "
+        f"media {format_bytes(meter.average_bytes_per_request)} por mensaje, "
+        f"total {format_bytes(meter.total_bytes)}"
+    )
 
 
 def describe_traffic_summary(
@@ -169,16 +208,30 @@ def describe_traffic_summary(
         f"Consumo medio por mensaje: {format_bytes(meter.average_bytes_per_request)}."
     )
     lines = [f"Mensajes enviados: {meter.request_count}.", total_text, average_text]
-    if seconds_between_messages:
-        daily = meter.estimate_daily_bytes(seconds_between_messages)
-        lines.append(
-            f"Consumo al día, enviando un mensaje cada {seconds_between_messages:g} "
-            f"segundos: {format_number(daily / BYTES_PER_MEGABYTE, 2)} MB."
-        )
-    else:
-        lines.append("Consumo al día: aún no se puede calcular.")
+    lines.append(describe_daily_traffic(meter, seconds_between_messages))
     lines.append(
         "Cuenta lo que pasa por la conexión, con el saludo inicial de cada envío "
         "(handshake)."
     )
     return lines
+
+
+def describe_daily_traffic(
+    meter: TrafficMeter, seconds_between_messages: float | None
+) -> str:
+    """
+    Returns the line that tells how much data the messages use in a day.
+
+    Args:
+        meter: The bytes counted, handshake included.
+        seconds_between_messages: The seconds between two messages; None if it is not
+            known yet.
+    """
+    is_interval_known = bool(seconds_between_messages)
+    if is_interval_known:
+        daily_bytes = meter.estimate_daily_bytes(cast(float, seconds_between_messages))
+        return (
+            f"Consumo al día, enviando un mensaje cada {seconds_between_messages:g} "
+            f"segundos: {format_number(daily_bytes / BYTES_PER_MEGABYTE, 2)} MB."
+        )
+    return "Consumo al día: aún no se puede calcular."

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections.abc import Sequence
+from typing import cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -66,12 +67,15 @@ class DataPipeline:
         while True:
             await self.run_cycle()
             next_start += self.config.interval_s
-            delay = next_start - loop.time()
-            if delay < 0:
-                log.warning("Cycle took %.3f s longer than interval_s", -delay)
+            seconds_to_wait = next_start - loop.time()
+            has_cycle_overrun = seconds_to_wait < 0
+            if has_cycle_overrun:
+                log.warning(
+                    "Cycle took %.3f s longer than interval_s", -seconds_to_wait
+                )
                 next_start = loop.time()
-                delay = 0
-            await asyncio.sleep(delay)
+                seconds_to_wait = 0
+            await asyncio.sleep(seconds_to_wait)
 
     async def run_cycle(self) -> None:
         """
@@ -83,16 +87,31 @@ class DataPipeline:
         data = await self.reader.get()
         for transformer in self.transformers:
             data = await transformer.transform(data)
+        await self.send_data_to_every_sender(data)
+
+    async def send_data_to_every_sender(self, data: list[Data]) -> None:
+        """
+        Sends the data to every sender at the same time.
+
+        Args:
+            data: The data of the cycle.
+
+        Raises:
+            BaseException: The one that a sender raised, if it is not an Exception
+                (for example, a cancellation).
+        """
         results = await asyncio.gather(
             *(sender.send(data) for sender in self.senders),
             return_exceptions=True,
         )
         for sender, result in zip(self.senders, results, strict=True):
-            if isinstance(result, Exception):
+            is_failure_to_log = isinstance(result, Exception)
+            is_interruption_to_raise = isinstance(result, BaseException)
+            if is_failure_to_log:
                 log.error(
                     "Sender %s failed",
                     type(sender).__name__,
                     exc_info=result,
                 )
-            elif isinstance(result, BaseException):
-                raise result
+            elif is_interruption_to_raise:
+                raise cast(BaseException, result)

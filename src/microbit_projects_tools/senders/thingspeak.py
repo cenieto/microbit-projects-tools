@@ -3,7 +3,7 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, cast
 
 import httpx
 from pydantic import Field, SecretStr
@@ -110,8 +110,9 @@ class ThingSpeakSender(SenderAbstract):
         super().__init__(config)
         self.config: ThingSpeakSenderConfig = config
         self.transport = transport
-        if transport is None and meter is not None:
-            self.transport = CountingTransport(meter)
+        should_count_bytes = transport is None and meter is not None
+        if should_count_bytes:
+            self.transport = CountingTransport(cast(TrafficMeter, meter))
         self.on_entry = on_entry
         self.on_report = on_report
         self._api_key = self._resolve_api_key()
@@ -120,15 +121,17 @@ class ThingSpeakSender(SenderAbstract):
         """
         Returns the write API key from the configuration or the environment.
         """
-        if self.config.api_key is not None:
-            return self.config.api_key
-        value = os.environ.get(self.config.api_key_env)
-        if not value:
+        is_key_in_configuration = self.config.api_key is not None
+        if is_key_in_configuration:
+            return cast(SecretStr, self.config.api_key)
+        key_from_environment = os.environ.get(self.config.api_key_env)
+        is_key_missing = not key_from_environment
+        if is_key_missing:
             raise ValueError(
                 f"No ThingSpeak write API key for channel {self.config.channel_id}: "
                 f"set api_key or the {self.config.api_key_env} environment variable"
             )
-        return SecretStr(value)
+        return SecretStr(cast(str, key_from_environment))
 
     def payload(self, data: list[Data]) -> dict[str, str]:
         """
@@ -136,12 +139,15 @@ class ThingSpeakSender(SenderAbstract):
 
         If a key appears more than once in data, the last value is used.
         """
-        values: dict[str, str] = {}
+        field_values: dict[str, str] = {}
         for item in data:
-            if isinstance(item, DataError) or not is_field_key(item.key):
+            is_error = isinstance(item, DataError)
+            is_not_a_field = not is_field_key(item.key)
+            should_be_skipped = is_error or is_not_a_field
+            if should_be_skipped:
                 continue
-            values[item.key] = str(item.value)
-        return values
+            field_values[item.key] = str(item.value)
+        return field_values
 
     async def send(
         self,
@@ -160,12 +166,35 @@ class ThingSpeakSender(SenderAbstract):
                 allows (15 s on a free account).
         """
         fields = self.payload(data)
-        if not fields:
+        has_nothing_to_send = not fields
+        if has_nothing_to_send:
             log.debug("Channel %s: no data of a field to send", self.config.channel_id)
             return
 
-        # A new client per update: each one opens its own connection, as the micro:bit
-        # with a modem will, so the handshake is part of the cost of every message.
+        response = await self._post_update(fields)
+        entry = response.text.strip()
+        is_update_rejected = entry in ("", "0")
+        if is_update_rejected:
+            raise ThingSpeakError(
+                f"Channel {self.config.channel_id} rejected the update {fields}"
+            )
+        log.info("Channel %s: entry %s %s", self.config.channel_id, entry, fields)
+        self._tell_listeners_about_stored_update(entry, fields, response)
+
+    async def _post_update(self, fields: dict[str, str]) -> httpx.Response:
+        """
+        Posts the fields to ThingSpeak and returns its answer.
+
+        A new client is used per update: each one opens its own connection, as the
+        micro:bit with a modem will, so the handshake is part of the cost of every
+        message.
+
+        Args:
+            fields: The values by field, e.g. {"field2": "21.5"}.
+
+        Raises:
+            httpx.HTTPError: If the request fails or returns an error status.
+        """
         async with httpx.AsyncClient(
             transport=self.transport, timeout=self.config.timeout_s
         ) as client:
@@ -174,17 +203,26 @@ class ThingSpeakSender(SenderAbstract):
                 data={"api_key": self._api_key.get_secret_value(), **fields},
             )
         response.raise_for_status()
+        return response
 
-        entry = response.text.strip()
-        if entry in ("", "0"):
-            raise ThingSpeakError(
-                f"Channel {self.config.channel_id} rejected the update {fields}"
-            )
-        log.info("Channel %s: entry %s %s", self.config.channel_id, entry, fields)
-        if self.on_entry is not None:
-            self.on_entry(entry, fields)
-        if self.on_report is not None:
-            self.on_report(
+    def _tell_listeners_about_stored_update(
+        self, entry: str, fields: dict[str, str], response: httpx.Response
+    ) -> None:
+        """
+        Calls on_entry and on_report, if they were given, for an update that
+        ThingSpeak stored.
+
+        Args:
+            entry: The entry number ThingSpeak gave the update.
+            fields: The values sent, by field.
+            response: The answer of ThingSpeak.
+        """
+        has_entry_listener = self.on_entry is not None
+        has_report_listener = self.on_report is not None
+        if has_entry_listener:
+            cast(Callable[[str, dict[str, str]], None], self.on_entry)(entry, fields)
+        if has_report_listener:
+            cast(Callable[[SendReport], None], self.on_report)(
                 SendReport(
                     entry=entry,
                     fields=fields,

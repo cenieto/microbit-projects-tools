@@ -11,6 +11,15 @@ Niños de unos 11 años, con un adulto, en **Windows**, siguiendo las etapas de 
 - Docstrings, comentarios, nombres y logs van **en inglés**. Los textos de usuario salen de `messages.py`, `upload.py` (errores de `UploadSettingsError`), `gui.py` y `cli.py`.
 - Si cambias algo que el usuario ve (textos de la ventana, mensajes, valores por defecto, campos), revisa también las páginas de microbit-projects que lo describen: `etapa-0-thingspeak.md` y `etapa-1-simulador.md` citan textos exactos de la ventana.
 
+## Estilo del código (legibilidad para una persona)
+
+Se aplica a todo el código nuevo y al que se toque:
+
+- **Controles de flujo sin expresiones**: un `if`, `elif` o `while` solo lleva una variable `bool` (o su negación). La comparación o la combinación (`and`, `or`, `is None`, `isinstance`, `in`, `==`, `<`...) se evalúa antes y se guarda en una variable con nombre que diga qué significa: `is_interval_too_short = seconds < MINIMUM_INTERVAL_S` y después `if is_interval_too_short:`. Una condición de una sola variable o llamada sin argumentos (`if self.run:`) vale tal cual. Si mypy necesita el `isinstance` para saber el tipo, se usa `cast(...)` dentro del bloque.
+- **Nombres verbosos**: toda variable, argumento y función dice qué es o qué hace (`user_email_address`, no `ue`; `calculate_total_price_with_tax`, no `calc`). Nada de `x`, `tmp`, `res`, `val`. Quedan fuera los nombres que impone otra interfaz (métodos de `httpcore`, `argparse`, `logging`, campos de pydantic como `key`/`id`, los métodos abstractos `get`/`send`/`transform` de los *readers*, *senders* y *transformers*).
+- **Funciones pequeñas**: una función hace una cosa. Si tiene lógica compleja, se saca una parte a otra función con nombre propio (por ejemplo `verify_line_of_data_file` y `verify_key_and_value_of_data_file`, en vez de un solo `verify_data_file` con bucles anidados). Como guía, el cuerpo cabe en unas 15 líneas y no anida más de dos niveles.
+- **Excepción conocida**: el `if sys.platform != "win32": import fcntl` de `readers/text_file.py` se queda con la comparación dentro, porque mypy la necesita para entender la plataforma. Las funciones que solo montan interfaces de tkinter o parsers de `argparse` pueden pasar de 15 líneas si son una lista de widgets o de argumentos.
+
 ## Comandos
 
 Local, con Docker (`./stack`): `./stack build`, `./stack up`, `./stack test`, `./stack ruff`, `./stack format`, `./stack mypy src tests`.

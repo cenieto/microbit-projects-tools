@@ -13,7 +13,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from typing import IO
+from typing import IO, cast
 
 CLI_EXECUTABLE_NAME = "estacion-thingspeak-cli.exe"
 """The command line program that the .exe of the window carries inside."""
@@ -31,13 +31,14 @@ Line = tuple[str, str | int | None]
 with the exit code of the order."""
 
 
-def cli_program() -> list[str]:
+def build_cli_program_command() -> list[str]:
     """
     Returns the command that runs the command line program.
 
     In the .exe it is the program carried inside; otherwise, this same Python.
     """
-    if getattr(sys, "frozen", False):
+    is_running_as_bundled_executable = getattr(sys, "frozen", False)
+    if is_running_as_bundled_executable:
         bundle_folder = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
         return [str(bundle_folder / CLI_EXECUTABLE_NAME)]
     return [sys.executable, "-m", "microbit_projects_tools.cli"]
@@ -71,6 +72,26 @@ def usb_arguments(channel_id: int, port: str) -> list[str]:
     ]
 
 
+def build_environment_of_cli_process(api_key: str) -> dict[str, str]:
+    """
+    Returns the environment variables of the process that runs the order: the ones of
+    this process plus the write API key and the settings of its output.
+
+    Args:
+        api_key: The write API key of the channel; it travels here, not in the
+            arguments, so it does not show in the list of processes.
+    """
+    return {
+        **os.environ,
+        API_KEY_ENV: api_key,
+        "PYTHONIOENCODING": "utf-8",
+        "PYTHONUNBUFFERED": "1",
+        # The .exe of the window starts another .exe: tell PyInstaller that the new
+        # one is a program of its own, not a part of the first.
+        "PYINSTALLER_RESET_ENVIRONMENT": "1",
+    }
+
+
 class CliRun:
     """
     An order of the command line running in its own process.
@@ -85,18 +106,10 @@ class CliRun:
         """
         self.lines = lines
         self.is_stopping = False
-        environment = {
-            **os.environ,
-            API_KEY_ENV: api_key,
-            "PYTHONIOENCODING": "utf-8",
-            "PYTHONUNBUFFERED": "1",
-            # The .exe of the window starts another .exe: tell PyInstaller that the new
-            # one is a program of its own, not a part of the first.
-            "PYINSTALLER_RESET_ENVIRONMENT": "1",
-        }
+        environment = build_environment_of_cli_process(api_key)
         creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         self.process = subprocess.Popen(
-            [*cli_program(), *arguments],
+            [*build_cli_program_command(), *arguments],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=environment,
@@ -104,10 +117,14 @@ class CliRun:
         )
         self.threads = [
             threading.Thread(
-                target=self._pump, args=(self.process.stdout, "out"), daemon=True
+                target=self._put_each_line_of_stream_in_queue,
+                args=(self.process.stdout, "out"),
+                daemon=True,
             ),
             threading.Thread(
-                target=self._pump, args=(self.process.stderr, "error"), daemon=True
+                target=self._put_each_line_of_stream_in_queue,
+                args=(self.process.stderr, "error"),
+                daemon=True,
             ),
         ]
 
@@ -117,35 +134,59 @@ class CliRun:
         """
         for thread in self.threads:
             thread.start()
-        threading.Thread(target=self._wait, daemon=True).start()
+        threading.Thread(
+            target=self._wait_for_process_and_put_stop_in_queue, daemon=True
+        ).start()
 
     def stop(self) -> None:
         """
         Asks the order to stop.
         """
         self.is_stopping = True
+        is_windows = sys.platform == "win32"
         with contextlib.suppress(OSError):
-            if sys.platform == "win32":
-                # The .exe of the command line starts a second process of its own;
-                # terminate() would only end the first one and leave the pipes open.
-                subprocess.run(
-                    ["taskkill", "/F", "/T", "/PID", str(self.process.pid)],
-                    check=False,
-                    capture_output=True,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
+            if is_windows:
+                self._kill_process_tree_on_windows()
             else:
                 self.process.terminate()
 
-    def _pump(self, stream: IO[bytes] | None, kind: str) -> None:
-        if stream is None:
-            return
-        for raw_line in iter(stream.readline, b""):
-            text = raw_line.decode("utf-8", errors="replace").rstrip()
-            if text:
-                self.lines.put((kind, text))
+    def _kill_process_tree_on_windows(self) -> None:
+        """
+        Ends the process and the ones it started.
 
-    def _wait(self) -> None:
+        The .exe of the command line starts a second process of its own; terminate()
+        would only end the first one and leave the pipes open.
+        """
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(self.process.pid)],
+            check=False,
+            capture_output=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+
+    def _put_each_line_of_stream_in_queue(
+        self, stream: IO[bytes] | None, kind: str
+    ) -> None:
+        """
+        Puts each non-empty line of the stream in the queue, until the stream ends.
+
+        Args:
+            stream: The output of the process; None if it has none.
+            kind: The kind of the lines: "out" or "error".
+        """
+        has_no_stream = stream is None
+        if has_no_stream:
+            return
+        for raw_line in iter(cast(IO[bytes], stream).readline, b""):
+            line_text = raw_line.decode("utf-8", errors="replace").rstrip()
+            if line_text:
+                self.lines.put((kind, line_text))
+
+    def _wait_for_process_and_put_stop_in_queue(self) -> None:
+        """
+        Waits for the process to end and puts ("stopped", exit code) in the queue,
+        after the last lines of its output.
+        """
         self.process.wait()
         for thread in self.threads:
             thread.join(timeout=PUMP_JOIN_TIMEOUT_S)

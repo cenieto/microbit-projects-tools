@@ -100,18 +100,34 @@ def build(config: BuildableConfig) -> Buildable:
     except KeyError:
         raise ValueError(f"Nothing registered for {type(config).__name__}") from None
 
-    dependencies: dict[str, Any] = {}
-    for name in type(config).model_fields:
-        value = getattr(config, name)
-        if isinstance(value, BuildableConfig):
-            dependencies[name] = build(value)
-        elif isinstance(value, list) and any(
-            isinstance(item, BuildableConfig) for item in value
-        ):
-            dependencies[name] = [build(item) for item in value]
-
+    dependencies = build_dependencies_of_configuration(config)
     built: Buildable = built_class(config, **dependencies)
     return built
+
+
+def build_dependencies_of_configuration(config: BuildableConfig) -> dict[str, Any]:
+    """
+    Builds the objects of the fields of a configuration that are themselves
+    buildable configurations, or lists of them.
+
+    Args:
+        config: The configuration whose fields are inspected.
+
+    Returns:
+        The built objects by the name of the field they come from.
+    """
+    dependencies: dict[str, Any] = {}
+    for field_name in type(config).model_fields:
+        field_value = getattr(config, field_name)
+        is_buildable_configuration = isinstance(field_value, BuildableConfig)
+        is_list_of_buildable_configurations = isinstance(field_value, list) and any(
+            isinstance(item, BuildableConfig) for item in field_value
+        )
+        if is_buildable_configuration:
+            dependencies[field_name] = build(field_value)
+        elif is_list_of_buildable_configurations:
+            dependencies[field_name] = [build(item) for item in field_value]
+    return dependencies
 
 
 def build_reader(config: ReaderAbstractConfig) -> ReaderAbstract[Any]:

@@ -10,7 +10,7 @@ next call. If no complete line arrived, the result is empty and nothing is uploa
 
 import asyncio
 import logging
-from typing import Literal
+from typing import Any, Literal, cast
 
 import serial
 from pydantic import Field
@@ -66,7 +66,8 @@ class SerialPortReader(ReaderAbstract[Data]):
             serial.SerialException: If the port does not exist or is in use, e.g. by
                 MakeCode in the browser.
         """
-        if self._port is None:
+        is_port_closed = self._port is None
+        if is_port_closed:
             self._port = serial.Serial(
                 self.config.port, self.config.baud_rate, timeout=0
             )
@@ -75,8 +76,9 @@ class SerialPortReader(ReaderAbstract[Data]):
         """
         Closes the port, if it is open.
         """
-        if self._port is not None:
-            self._port.close()
+        is_port_open = self._port is not None
+        if is_port_open:
+            cast(serial.Serial, self._port).close()
             self._port = None
 
     async def get(self) -> list[Data]:
@@ -95,9 +97,10 @@ class SerialPortReader(ReaderAbstract[Data]):
             self.close()
             return [DataError.from_exception(SERIAL_PORT_KEY, error)]
         json_object = self._take_last_object(text)
-        if json_object is None:
+        has_no_complete_line = json_object is None
+        if has_no_complete_line:
             return []
-        return json_object_to_data(json_object)
+        return json_object_to_data(cast(dict[str, Any], json_object))
 
     def _read_everything(self) -> str:
         """
@@ -105,9 +108,9 @@ class SerialPortReader(ReaderAbstract[Data]):
         """
         self.open()
         assert self._port is not None
-        waiting = self._port.in_waiting
-        raw = self._port.read(waiting) if waiting else b""
-        return raw.decode("utf-8", errors="replace")
+        waiting_byte_count = self._port.in_waiting
+        raw_bytes = self._port.read(waiting_byte_count) if waiting_byte_count else b""
+        return raw_bytes.decode("utf-8", errors="replace")
 
     def _take_last_object(self, text: str) -> dict[str, object] | None:
         """
@@ -115,8 +118,9 @@ class SerialPortReader(ReaderAbstract[Data]):
         line that has one; the text after the last line ending stays pending.
         """
         *complete_lines, self._pending_text = (self._pending_text + text).split("\n")
-        for line in reversed(complete_lines):
-            json_object = extract_object(line)
-            if json_object is not None:
+        for complete_line in reversed(complete_lines):
+            json_object = extract_object(complete_line)
+            has_found_object = json_object is not None
+            if has_found_object:
                 return json_object
         return None

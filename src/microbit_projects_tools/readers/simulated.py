@@ -75,7 +75,8 @@ class SimulatedReaderConfig(DataReaderAbstractConfig):
         """
         Refuses limits that leave no room for a value.
         """
-        if self.minimum >= self.maximum:
+        is_range_empty = self.minimum >= self.maximum
+        if is_range_empty:
             raise ValueError("minimum must be lower than maximum")
         return self
 
@@ -202,10 +203,13 @@ class SimulatedReader(DataReaderBase):
             The value, clamped to [minimum, maximum] and rounded to `decimals`.
         """
         now = self._clock()
-        hours = max(now - self._last_read, 0) * self.config.time_scale / 3600
+        simulated_hours_passed = (
+            max(now - self._last_read, 0) * self.config.time_scale / 3600
+        )
         self._last_read = now
-        if hours > 0:
-            self._advance_drift(hours)
+        has_time_passed = simulated_hours_passed > 0
+        if has_time_passed:
+            self._advance_drift(simulated_hours_passed)
 
         value = (
             self.config.mean + self.daily_cycle(self.simulated_time(now)) + self._drift
