@@ -2,9 +2,9 @@ from typing import Any
 
 from microbit_projects_tools.pipeline import DataPipeline
 from microbit_projects_tools.readers.abcs import ReaderAbstract, ReaderAbstractConfig
-from microbit_projects_tools.readers.makecode_file import (
-    MakeCodeFileReader,
-    MakeCodeFileReaderConfig,
+from microbit_projects_tools.readers.json_file import (
+    JsonFileReader,
+    JsonFileReaderConfig,
 )
 from microbit_projects_tools.readers.sequence import (
     SequenceReader,
@@ -46,7 +46,7 @@ from microbit_projects_tools.transformers.identity import (
 
 READERS: dict[type[ReaderAbstractConfig], type[ReaderAbstract[Any]]] = {
     TextFileReaderConfig: TextFileReader,
-    MakeCodeFileReaderConfig: MakeCodeFileReader,
+    JsonFileReaderConfig: JsonFileReader,
     SerialPortReaderConfig: SerialPortReader,
     TimestampReaderConfig: TimestampReader,
     SimulatedTemperatureReaderConfig: SimulatedReader,

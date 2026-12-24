@@ -12,7 +12,7 @@ from typing import Any, cast
 import httpx
 
 from microbit_projects_tools.models.data import Data, DataError
-from microbit_projects_tools.readers.makecode_file import SKIPPED_LINE_MESSAGE
+from microbit_projects_tools.readers.json_file import SKIPPED_LINE_MESSAGE
 from microbit_projects_tools.readers.serial_port import SERIAL_PORT_KEY
 from microbit_projects_tools.senders.thingspeak import SendReport, ThingSpeakError
 from microbit_projects_tools.traffic import (
@@ -21,7 +21,7 @@ from microbit_projects_tools.traffic import (
     TrafficMeter,
 )
 
-FILE_READER_KEY = "makecode_file"
+FILE_READER_KEY = "json_file"
 """Key of the DataError given when the data file cannot be read."""
 
 

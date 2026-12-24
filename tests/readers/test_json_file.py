@@ -10,9 +10,9 @@ from microbit_projects_tools.models.data import (
     DataFloat,
     DataInteger,
 )
-from microbit_projects_tools.readers.makecode_file import (
-    MakeCodeFileReader,
-    MakeCodeFileReaderConfig,
+from microbit_projects_tools.readers.json_file import (
+    JsonFileReader,
+    JsonFileReaderConfig,
     extract_object,
     json_object_to_data,
     to_number,
@@ -21,11 +21,11 @@ from microbit_projects_tools.readers.makecode_file import (
 LINE = '{"field1":1798101720,"field2":21,"field3":1013,"field4":50,"field5":3.9}'
 
 
-def make_reader(path: Path) -> MakeCodeFileReader:
-    return MakeCodeFileReader(MakeCodeFileReaderConfig(file_path=path))
+def make_reader(path: Path) -> JsonFileReader:
+    return JsonFileReader(JsonFileReaderConfig(file_path=path))
 
 
-def read(reader: MakeCodeFileReader) -> list[Data]:
+def read(reader: JsonFileReader) -> list[Data]:
     return asyncio.run(reader.get())
 
 
@@ -196,7 +196,7 @@ def test_extract_object(line: str, expected: dict[str, object] | None) -> None:
 
 def test_unknown_config_field_rejected(tmp_path: Path) -> None:
     with pytest.raises(ValidationError):
-        MakeCodeFileReaderConfig(file_path=tmp_path, fichero="x")  # type: ignore[call-arg]
+        JsonFileReaderConfig(file_path=tmp_path, fichero="x")  # type: ignore[call-arg]
 
 
 def test_json_list_with_one_object_per_line(

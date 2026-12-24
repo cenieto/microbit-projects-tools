@@ -1,5 +1,6 @@
 """
-Reader for the file of serial lines that the MakeCode simulator downloads.
+Reader for a file with one JSON object per line, e.g. the serial lines that the MakeCode
+simulator downloads.
 
 The micro:bit program writes one JSON object per line, for example:
 
@@ -51,35 +52,35 @@ JSON_LIST_LINES = ("", "[", "]")
 """Lines skipped without a warning: empty, or the brackets of a JSON list."""
 
 
-class MakeCodeFileReaderConfig(ReaderAbstractConfig):
+class JsonFileReaderConfig(ReaderAbstractConfig):
     """
-    Configuration class for the MakeCodeFileReader.
+    Configuration class for the JsonFileReader.
     """
 
-    reader_type: Literal["makecode_file"] = "makecode_file"
+    reader_type: Literal["json_file"] = "json_file"
     file_path: Path = Field(
         ...,
-        description="Path to the file downloaded from the MakeCode console.",
+        description="Path to the file with one JSON object per line.",
     )
 
 
-class MakeCodeFileReader(ReaderAbstract[Data]):
+class JsonFileReader(ReaderAbstract[Data]):
     """
-    Reader that returns the values of one line of a MakeCode serial file per call.
+    Reader that returns the values of one line of a JSON-lines file per call.
     """
 
     def __init__(
         self,
-        config: MakeCodeFileReaderConfig,
+        config: JsonFileReaderConfig,
     ):
         """
-        Initializes the MakeCodeFileReader with the given configuration.
+        Initializes the JsonFileReader with the given configuration.
 
         Args:
-            config: The configuration for the MakeCodeFileReader.
+            config: The configuration for the JsonFileReader.
         """
         super().__init__(config)
-        self.config: MakeCodeFileReaderConfig = config
+        self.config: JsonFileReaderConfig = config
         self._offset = 0
         self._line_number = 0
 

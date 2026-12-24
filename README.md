@@ -84,7 +84,7 @@ Se ignoran las líneas sin objeto JSON y lo que haya alrededor del objeto, así 
 
 El programa es una tubería (`DataPipeline`) que, una vez por intervalo, pide los datos a un *reader*, los pasa por los *transformers* y se los da a cada *sender*:
 
-- `readers/makecode_file.py`: `MakeCodeFileReader` lee la siguiente línea del fichero y devuelve un `DataFloat` por medida.
+- `readers/json_file.py`: `JsonFileReader` lee la siguiente línea del fichero y devuelve un `DataInteger` o un `DataFloat` por clave.
 - `ports.py`: busca el puerto de la micro:bit por sus identificadores USB.
 - `readers/serial_port.py`: `SerialPortReader` vacía el búfer del puerto de la micro:bit y se queda con la última línea.
 - `readers/timestamp.py`: la hora de la subida.

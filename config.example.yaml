@@ -2,7 +2,7 @@
 # The write API key is read from the THINGSPEAK_API_KEY environment variable.
 # The keys of each line of the file are the ThingSpeak fields: field1 ... field8.
 readers:
-  - reader_type: makecode_file
+  - reader_type: json_file
     file_path: datos.txt
 
 senders:

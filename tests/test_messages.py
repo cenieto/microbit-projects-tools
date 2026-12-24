@@ -5,7 +5,7 @@ import pytest
 
 from microbit_projects_tools import messages
 from microbit_projects_tools.models.data import Data, DataError, DataFloat
-from microbit_projects_tools.readers.makecode_file import SKIPPED_LINE_MESSAGE
+from microbit_projects_tools.readers.json_file import SKIPPED_LINE_MESSAGE
 from microbit_projects_tools.readers.serial_port import SERIAL_PORT_KEY
 from microbit_projects_tools.senders.thingspeak import SendReport, ThingSpeakError
 from microbit_projects_tools.traffic import TrafficMeter
@@ -67,7 +67,7 @@ def test_describe_data_errors() -> None:
     data: list[Data] = [
         DataFloat(key="luz", value=1),
         DataError(key="ruido", value="not a number", error_type="ValueError"),
-        DataError(key="makecode_file", value="No such file", error_type="OSError"),
+        DataError(key="json_file", value="No such file", error_type="OSError"),
     ]
     assert messages.describe_data_errors(data) == [
         "El valor de ruido no es un número: me lo salto.",

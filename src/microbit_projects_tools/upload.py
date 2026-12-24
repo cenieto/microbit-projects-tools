@@ -26,9 +26,9 @@ import httpx
 from microbit_projects_tools.builder import build_reader
 from microbit_projects_tools.models.data import Data
 from microbit_projects_tools.pipeline import DataPipeline, DataPipelineConfig
-from microbit_projects_tools.readers.makecode_file import (
+from microbit_projects_tools.readers.json_file import (
     JSON_LIST_LINES,
-    MakeCodeFileReaderConfig,
+    JsonFileReaderConfig,
     extract_object,
     to_number,
 )
@@ -186,7 +186,7 @@ def build_upload_pipeline(
         UploadSettingsError: If the API key is wrong.
     """
     return assemble_pipeline(
-        source=MakeCodeFileReaderConfig(file_path=file_path),
+        source=JsonFileReaderConfig(file_path=file_path),
         api_key=api_key,
         interval_s=interval_s,
         channel_id=channel_id,
@@ -245,7 +245,7 @@ def build_usb_pipeline(
 
 
 def assemble_pipeline(
-    source: MakeCodeFileReaderConfig | SerialPortReaderConfig,
+    source: JsonFileReaderConfig | SerialPortReaderConfig,
     api_key: str,
     interval_s: float,
     channel_id: int | None,
