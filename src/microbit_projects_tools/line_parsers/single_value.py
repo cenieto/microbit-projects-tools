@@ -18,8 +18,7 @@ class SingleValueLineParser(LineParserBase):
     def __init__(self, data_config: DataInfo) -> None:
         """
         Args:
-            data_config: The key, the dtype and the units of the values, e.g. a
-                SingleDataReaderAbstractConfig. Without a dtype, every value is a text.
+            data_config: The key, the dtype and the units of the values. Without a dtype, every value is a text.
         """
         self._data_config = data_config
 

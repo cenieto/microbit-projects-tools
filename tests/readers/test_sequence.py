@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from microbit_projects_tools.models.data import Data, DataError, DataFloat
+from microbit_projects_tools.models.data import Data, DataError, DataFloat, DataInfo
 from microbit_projects_tools.readers.abcs import (
     ReaderAbstract,
     ReaderAbstractConfig,
@@ -35,7 +35,7 @@ class FakeReader(ReaderAbstract):
 
 class FailingReader(ReaderAbstract):
     def __init__(self, key: str, error: BaseException) -> None:
-        super().__init__(SingleDataReaderAbstractConfig(key=key, dtype="float"))
+        super().__init__(SingleDataReaderAbstractConfig(data_configs=DataInfo(key=key)))
         self.error = error
 
     async def get(self) -> list[Data]:
@@ -47,7 +47,11 @@ def sequence(
 ) -> SequenceReader:
     config = SequenceReaderConfig(
         readers=[
-            {"reader_type": "text_file", "key": "k", "dtype": "float", "file_path": "x"}
+            {
+                "reader_type": "text_file",
+                "data_configs": {"key": "k", "dtype": "float"},
+                "file_path": "x",
+            }
         ]
     )
     return SequenceReader(config, readers=list(readers))
@@ -134,8 +138,7 @@ def test_config_parses_nested_sequences() -> None:
         "readers": [
             {
                 "reader_type": "text_file",
-                "key": "t",
-                "dtype": "float",
+                "data_configs": {"key": "t", "dtype": "float"},
                 "file_path": "t.txt",
             },
             {
@@ -143,8 +146,7 @@ def test_config_parses_nested_sequences() -> None:
                 "readers": [
                     {
                         "reader_type": "text_file",
-                        "key": "p",
-                        "dtype": "float",
+                        "data_configs": {"key": "p", "dtype": "float"},
                         "file_path": "p.txt",
                     }
                 ],

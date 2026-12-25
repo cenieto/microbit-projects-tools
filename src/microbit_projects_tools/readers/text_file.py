@@ -8,12 +8,21 @@ from pydantic import Field
 
 from microbit_projects_tools.line_chunkers.file_line import FileLineChunker
 from microbit_projects_tools.line_parsers.single_value import SingleValueLineParser
-from microbit_projects_tools.models.data import Dtype
+from microbit_projects_tools.models.data import DataInfo, Dtype
 from microbit_projects_tools.readers.abcs import SingleDataReaderAbstractConfig
 from microbit_projects_tools.readers.line_reader import (
     LineFileReaderBase,
     LineFileReaderConfig,
 )
+
+
+class TextFileDataInfo(DataInfo):
+    """
+    The DataInfo of the values of a text file: the dtype is required, because a line
+    does not tell whether "21" is a number or a text.
+    """
+
+    dtype: Dtype = Field(..., description="The type of the values of the file.")
 
 
 class TextFileReaderConfig(LineFileReaderConfig, SingleDataReaderAbstractConfig):
@@ -22,7 +31,7 @@ class TextFileReaderConfig(LineFileReaderConfig, SingleDataReaderAbstractConfig)
     """
 
     reader_type: Literal["text_file"] = "text_file"
-    dtype: Dtype = Field(..., description="The type of the values of the file.")
+    data_configs: TextFileDataInfo
 
 
 class TextFileReader(LineFileReaderBase):
@@ -45,5 +54,5 @@ class TextFileReader(LineFileReaderBase):
         super().__init__(
             config,
             line_chunker=FileLineChunker(config.file_path),
-            line_parser=SingleValueLineParser(config),
+            line_parser=SingleValueLineParser(config.data_configs),
         )

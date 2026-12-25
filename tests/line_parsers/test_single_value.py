@@ -1,15 +1,17 @@
 import pytest
 
 from microbit_projects_tools.line_parsers.single_value import SingleValueLineParser
-from microbit_projects_tools.models.data import DataError, DataFloat, DataString
-from microbit_projects_tools.readers.abcs import SingleDataReaderAbstractConfig
+from microbit_projects_tools.models.data import (
+    DataError,
+    DataFloat,
+    DataInfo,
+    DataString,
+)
 
 
 @pytest.fixture
 def temperature_parser() -> SingleValueLineParser:
-    return SingleValueLineParser(
-        SingleDataReaderAbstractConfig(key="temperature", dtype="float", units="C")
-    )
+    return SingleValueLineParser(DataInfo(key="temperature", dtype="float", units="C"))
 
 
 def test_parse_line_gives_the_data_of_the_value_with_the_configuration(
@@ -30,7 +32,7 @@ def test_parse_line_gives_a_data_error_when_the_text_is_not_valid_for_the_dtype(
 
 
 def test_parse_line_gives_a_text_when_there_is_no_dtype() -> None:
-    parser = SingleValueLineParser(SingleDataReaderAbstractConfig(key="note"))
+    parser = SingleValueLineParser(DataInfo(key="note"))
 
     (data,) = parser.parse_line("21.5")
 

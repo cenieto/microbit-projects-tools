@@ -5,6 +5,7 @@ from pydantic import Field
 
 from microbit_projects_tools.models.data import (
     Data,
+    DataInfo,
     build_data_or_report_error,
 )
 from microbit_projects_tools.readers.abcs import (
@@ -13,14 +14,22 @@ from microbit_projects_tools.readers.abcs import (
 )
 
 
+class TimestampDataInfo(DataInfo):
+    """
+    The DataInfo of the current time, which is always a text.
+    """
+
+    key: str = "timestamp"
+    dtype: Literal["string"] = "string"
+
+
 class TimestampReaderConfig(SingleDataReaderAbstractConfig):
     """
     Configuration class for the TimestampReader.
     """
 
     reader_type: Literal["timestamp"] = "timestamp"
-    key: str = Field("timestamp", description="Key of the timestamp data.")
-    dtype: Literal["string"] = "string"
+    data_configs: TimestampDataInfo = Field(default_factory=TimestampDataInfo)
 
 
 class TimestampReader(ReaderAbstract):
@@ -53,4 +62,4 @@ class TimestampReader(ReaderAbstract):
             fractions of a second.
         """
         current_time_text = datetime.now(UTC).isoformat(timespec="seconds")
-        return [build_data_or_report_error(self.config, current_time_text)]
+        return [build_data_or_report_error(self.config.data_configs, current_time_text)]

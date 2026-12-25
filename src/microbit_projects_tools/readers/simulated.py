@@ -23,6 +23,7 @@ from pydantic import Field, model_validator
 
 from microbit_projects_tools.models.data import (
     Data,
+    DataInfo,
     build_data_or_report_error,
 )
 from microbit_projects_tools.readers.abcs import (
@@ -50,12 +51,47 @@ Reversion = Annotated[
 Decimals = Annotated[int, Field(ge=0, description="Decimals of the returned value.")]
 
 
+class SimulatedDataInfo(DataInfo):
+    """
+    The DataInfo of a simulated measurement, which is always a float.
+    """
+
+    dtype: Literal["float"] = "float"
+
+
+class SimulatedTemperatureDataInfo(SimulatedDataInfo):
+    """
+    The default DataInfo of the simulated temperature.
+    """
+
+    key: str = "temperature"
+    units: str | None = "C"
+
+
+class SimulatedPressureDataInfo(SimulatedDataInfo):
+    """
+    The default DataInfo of the simulated pressure.
+    """
+
+    key: str = "pressure"
+    units: str | None = "hPa"
+
+
+class SimulatedHumidityDataInfo(SimulatedDataInfo):
+    """
+    The default DataInfo of the simulated humidity.
+    """
+
+    key: str = "humidity_relative"
+    units: str | None = "%"
+
+
 class SimulatedReaderConfig(SingleDataReaderAbstractConfig):
     """
     Base configuration of the simulated readers; subclasses set realistic defaults.
     """
 
-    dtype: Literal["float"] = "float"
+    data_configs: SimulatedDataInfo
     mean: float = Field(..., description="Average value over a day.")
     daily_amplitude: Amplitude
     peak_hour: Hour
@@ -91,8 +127,9 @@ class SimulatedTemperatureReaderConfig(SimulatedReaderConfig):
     """
 
     reader_type: Literal["simulated_temperature"] = "simulated_temperature"
-    key: str = "temperature"
-    units: str | None = "C"
+    data_configs: SimulatedTemperatureDataInfo = Field(
+        default_factory=SimulatedTemperatureDataInfo
+    )
     mean: float = 18.0
     daily_amplitude: Amplitude = 6.0
     peak_hour: Hour = 15.0
@@ -109,8 +146,9 @@ class SimulatedPressureReaderConfig(SimulatedReaderConfig):
     """
 
     reader_type: Literal["simulated_pressure"] = "simulated_pressure"
-    key: str = "pressure"
-    units: str | None = "hPa"
+    data_configs: SimulatedPressureDataInfo = Field(
+        default_factory=SimulatedPressureDataInfo
+    )
     mean: float = 1013.25
     daily_amplitude: Amplitude = 0.8
     peak_hour: Hour = 10.0
@@ -127,8 +165,9 @@ class SimulatedHumidityReaderConfig(SimulatedReaderConfig):
     """
 
     reader_type: Literal["simulated_humidity"] = "simulated_humidity"
-    key: str = "humidity_relative"
-    units: str | None = "%"
+    data_configs: SimulatedHumidityDataInfo = Field(
+        default_factory=SimulatedHumidityDataInfo
+    )
     mean: float = 65.0
     daily_amplitude: Amplitude = 15.0
     peak_hour: Hour = 5.0
@@ -221,5 +260,7 @@ class SimulatedReader(ReaderAbstract):
         )
         value = min(max(value, self.config.minimum), self.config.maximum)
         return [
-            build_data_or_report_error(self.config, round(value, self.config.decimals))
+            build_data_or_report_error(
+                self.config.data_configs, round(value, self.config.decimals)
+            )
         ]

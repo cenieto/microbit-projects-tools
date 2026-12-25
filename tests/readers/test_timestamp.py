@@ -7,6 +7,7 @@ from pydantic import TypeAdapter, ValidationError
 from microbit_projects_tools.models.data import DataString
 from microbit_projects_tools.readers.sequence import ReaderConfig
 from microbit_projects_tools.readers.timestamp import (
+    TimestampDataInfo,
     TimestampReader,
     TimestampReaderConfig,
 )
@@ -29,7 +30,9 @@ def test_returns_current_utc_time_as_iso_string() -> None:
 
 
 def test_custom_key() -> None:
-    reader = TimestampReader(TimestampReaderConfig(key="measured_at"))
+    reader = TimestampReader(
+        TimestampReaderConfig(data_configs=TimestampDataInfo(key="measured_at"))
+    )
 
     (data,) = asyncio.run(reader.get())
 
@@ -44,4 +47,4 @@ def test_parsed_from_reader_config_union() -> None:
 
 def test_dtype_cannot_be_changed() -> None:
     with pytest.raises(ValidationError):
-        TimestampReaderConfig(dtype="float")  # type: ignore[arg-type]
+        TimestampDataInfo(dtype="float")  # type: ignore[arg-type]

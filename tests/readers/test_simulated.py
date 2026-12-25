@@ -59,7 +59,10 @@ def test_defaults_produce_data_with_key_and_unit(config: SimulatedReaderConfig) 
     (data,) = asyncio.run(SimulatedReader(config, clock=FakeClock()).get())
 
     assert isinstance(data, DataFloat)
-    assert (data.key, data.units) == (config.key, config.units)
+    assert (data.key, data.units) == (
+        config.data_configs.key,
+        config.data_configs.units,
+    )
 
 
 @pytest.mark.parametrize("config", ALL_CONFIGS, ids=lambda c: c.reader_type)
@@ -167,3 +170,11 @@ def test_parsed_from_reader_config_union() -> None:
 def test_invalid_config_rejected(overrides: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         SimulatedTemperatureReaderConfig.model_validate(overrides)
+
+
+def test_changing_the_key_keeps_the_default_units() -> None:
+    config = SimulatedTemperatureReaderConfig.model_validate(
+        {"data_configs": {"key": "field2"}}
+    )
+
+    assert (config.data_configs.key, config.data_configs.units) == ("field2", "C")

@@ -12,7 +12,6 @@ from microbit_projects_tools.models.data import (
     build_data_or_report_error,
     data_adapter,
 )
-from microbit_projects_tools.readers.abcs import SingleDataReaderAbstractConfig
 
 
 def test_id_is_generated_for_each_instance() -> None:
@@ -65,9 +64,9 @@ def test_data_error_through_adapter() -> None:
     assert isinstance(data_adapter.validate_python(raw), DataError)
 
 
-def test_reader_config_cannot_ask_for_error_dtype() -> None:
+def test_data_info_cannot_ask_for_error_dtype() -> None:
     with pytest.raises(ValidationError):
-        SingleDataReaderAbstractConfig(key="t", dtype="error")  # type: ignore[arg-type]
+        DataInfo(key="t", dtype="error")  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(

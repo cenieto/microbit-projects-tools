@@ -5,7 +5,11 @@ from typing import Annotated, Literal, cast
 from pydantic import Field
 
 from microbit_projects_tools.models.data import Data, DataError
-from microbit_projects_tools.readers.abcs import ReaderAbstract, ReaderAbstractConfig
+from microbit_projects_tools.readers.abcs import (
+    ReaderAbstract,
+    ReaderAbstractConfig,
+    SingleDataReaderAbstractConfig,
+)
 from microbit_projects_tools.readers.json_file import JsonFileReaderConfig
 from microbit_projects_tools.readers.json_log import JsonLogReaderConfig
 from microbit_projects_tools.readers.serial_port import SerialPortReaderConfig
@@ -110,11 +114,13 @@ class SequenceReader(ReaderAbstract):
 
 def reader_key(reader: ReaderAbstract) -> str:
     """
-    Returns the key used in the DataError of a failed reader: the key of its
-    configuration if it has one, otherwise its reader_type.
+    Returns the key used in the DataError of a failed reader: the key of its Data if it
+    produces a single one, otherwise its reader_type.
+
+    Args:
+        reader: The reader that failed.
     """
-    configured_key = getattr(reader.config, "key", None)
-    has_text_key = isinstance(configured_key, str)
-    if has_text_key:
-        return cast(str, configured_key)
+    produces_a_single_data = isinstance(reader.config, SingleDataReaderAbstractConfig)
+    if produces_a_single_data:
+        return cast(SingleDataReaderAbstractConfig, reader.config).data_configs.key
     return reader.config.reader_type

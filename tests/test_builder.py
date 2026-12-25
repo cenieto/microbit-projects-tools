@@ -11,6 +11,7 @@ from microbit_projects_tools.builder import (
     build_senders,
     build_transformer,
 )
+from microbit_projects_tools.models.data import DataInfo
 from microbit_projects_tools.pipeline import DataPipeline
 from microbit_projects_tools.readers.abcs import SingleDataReaderAbstractConfig
 from microbit_projects_tools.readers.json_file import (
@@ -30,6 +31,7 @@ from microbit_projects_tools.readers.simulated import (
     SimulatedReader,
 )
 from microbit_projects_tools.readers.text_file import (
+    TextFileDataInfo,
     TextFileReader,
     TextFileReaderConfig,
 )
@@ -51,7 +53,10 @@ from microbit_projects_tools.transformers.identity import (
 
 
 def test_builds_text_file_reader() -> None:
-    config = TextFileReaderConfig(file_path=Path("data.txt"), key="t", dtype="float")
+    config = TextFileReaderConfig(
+        file_path=Path("data.txt"),
+        data_configs=TextFileDataInfo(key="t", dtype="float"),
+    )
 
     reader = build_reader(config)
 
@@ -64,14 +69,13 @@ def test_unregistered_config_raises() -> None:
         pass
 
     with pytest.raises(ValueError, match="Nothing registered for UnknownConfig"):
-        build_reader(UnknownConfig(key="t", dtype="float"))
+        build_reader(UnknownConfig(data_configs=DataInfo(key="t")))
 
 
-def text_file(key: str, path: Path) -> dict[str, str]:
+def text_file(key: str, path: Path) -> dict[str, object]:
     return {
         "reader_type": "text_file",
-        "key": key,
-        "dtype": "float",
+        "data_configs": {"key": key, "dtype": "float"},
         "file_path": str(path),
     }
 
@@ -104,7 +108,7 @@ def test_unregistered_nested_config_raises() -> None:
         pass
 
     config = SequenceReaderConfig.model_construct(
-        readers=[UnknownConfig(key="t", dtype="float")]  # type: ignore[list-item]
+        readers=[UnknownConfig(data_configs=DataInfo(key="t"))]  # type: ignore[list-item]
     )
 
     with pytest.raises(ValueError, match="Nothing registered for UnknownConfig"):
@@ -120,10 +124,10 @@ def test_build_from_settings_reads_all(
     settings_path.write_text(
         f"""
 readers:
-  - {{reader_type: text_file, key: t, dtype: float, units: C, file_path: {tmp_path / "t.txt"}}}
+  - {{reader_type: text_file, data_configs: {{key: t, dtype: float, units: C}}, file_path: {tmp_path / "t.txt"}}}
   - reader_type: sequence
     readers:
-      - {{reader_type: text_file, key: p, dtype: float, file_path: {tmp_path / "p.txt"}}}
+      - {{reader_type: text_file, data_configs: {{key: p, dtype: float}}, file_path: {tmp_path / "p.txt"}}}
 transformers:
   - {{transformer_type: identity, key: t}}
 senders:
