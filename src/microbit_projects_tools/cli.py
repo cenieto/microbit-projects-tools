@@ -1,16 +1,19 @@
 """
 Command line of the weather station of microbit-projects.
 
-    estacion-thingspeak fichero --canal 1234567 --clave CLAVE --fichero datos.json
+    estacion-thingspeak fichero --canal 1234567 --clave CLAVE --fichero datos.txt
     estacion-thingspeak log --canal 1234567 --clave CLAVE --fichero datos.txt
     estacion-thingspeak usb --canal 1234567 --clave CLAVE --puerto COM3
     estacion-thingspeak puertos
 
-"fichero" reads a JSON file with a list of objects and "log" reads a JSON log with one
-object per line; both upload one object to ThingSpeak every --intervalo seconds. "usb" reads the lines that the micro:bit writes to its USB port,
-every second, and uploads the last one that arrived. "puertos" lists the serial ports
-and says which one is the micro:bit. Both tell how much data the
-messages use, handshake included. They run until Ctrl+C.
+"fichero" and "log" read a file with one JSON object per line and upload one line to
+ThingSpeak every --intervalo seconds. "fichero" is for a file that is already finished:
+other programs cannot change it meanwhile, and the order ends with the file. "log" is
+for a file that another program is still writing: it waits for new lines until Ctrl+C.
+"usb" reads the lines that the micro:bit writes to its USB port, every second, and
+uploads the last one that arrived, until Ctrl+C. "puertos" lists the serial ports and
+says which one is the micro:bit. The orders that upload tell how much data the messages
+use, handshake included.
 
 The window (gui.py) runs these orders and shows what they write: normal messages to the
 standard output, problems to the standard error. The messages are in Spanish: the users
@@ -32,6 +35,7 @@ import httpx
 import serial
 
 from microbit_projects_tools import messages
+from microbit_projects_tools.line_errors import LineFormatError, LogModifiedError
 from microbit_projects_tools.models.data import Data
 from microbit_projects_tools.pipeline import DataPipeline
 from microbit_projects_tools.ports import (
@@ -39,6 +43,7 @@ from microbit_projects_tools.ports import (
     find_microbit_ports,
     list_serial_ports,
 )
+from microbit_projects_tools.readers.line_reader import LineFileReaderBase
 from microbit_projects_tools.readers.serial_port import MICROBIT_BAUD_RATE
 from microbit_projects_tools.senders.thingspeak import SendReport
 from microbit_projects_tools.traffic import BYTES_PER_MEGABYTE, TrafficMeter
@@ -47,10 +52,11 @@ from microbit_projects_tools.upload import (
     DEFAULT_INTERVAL_S,
     MINIMUM_INTERVAL_S,
     DataFileKind,
+    build_data_file_reader,
     build_upload_pipeline,
     build_usb_pipeline,
     is_end_of_file,
-    verify_data_file,
+    verify_data_file_reader,
 )
 
 PROGRAM_NAME = "estacion-thingspeak"
@@ -107,9 +113,18 @@ def build_parser() -> argparse.ArgumentParser:
         description="Sube a ThingSpeak las medidas de la estación meteorológica.",
     )
     commands = parser.add_subparsers(dest="command", required=True, metavar="ORDEN")
-    add_file_command(commands, "json_file", "un fichero JSON con una lista de objetos")
     add_file_command(
-        commands, "json_log", "un fichero con un objeto JSON por línea (el de MakeCode)"
+        commands,
+        "json_file",
+        "un fichero ya terminado, con un objeto JSON por línea",
+        "Mientras tanto, otros programas no pueden cambiar el fichero. Al acabar las "
+        "líneas, termina.",
+    )
+    add_file_command(
+        commands,
+        "json_log",
+        "un fichero en el que otro programa sigue añadiendo líneas JSON",
+        "Al acabar las líneas, espera a que lleguen más.",
     )
     add_usb_command(commands)
     add_ports_command(commands)
@@ -120,6 +135,7 @@ def add_file_command(
     commands: "argparse._SubParsersAction[argparse.ArgumentParser]",
     file_kind: DataFileKind,
     file_description: str,
+    what_happens_with_the_file: str,
 ) -> None:
     """
     Adds the order that uploads a data file of the given kind: "fichero" or "log".
@@ -128,13 +144,14 @@ def add_file_command(
         commands: Where the order is added.
         file_kind: The kind of data file the order reads.
         file_description: What the file holds, in Spanish, for the help.
+        what_happens_with_the_file: Whether others can change it and what happens at
+            its end, in Spanish, for the help.
     """
     file_command = commands.add_parser(
         COMMAND_NAME_OF_FILE_KIND[file_kind],
         help=f"sube los datos de {file_description}",
-        description=f"Lee {file_description} y sube un objeto a ThingSpeak cada "
-        "--intervalo segundos. El fichero se lee entero al empezar y no se modifica. "
-        "Pulsa Ctrl+C para parar.",
+        description=f"Lee {file_description}, y sube una línea a ThingSpeak cada "
+        f"--intervalo segundos. {what_happens_with_the_file} Pulsa Ctrl+C para parar.",
     )
     add_shared_arguments(file_command)
     file_command.add_argument(
@@ -308,9 +325,9 @@ class ConsoleReporter:
 def build_file_pipeline(
     channel_id: int,
     api_key: str,
-    file_path: Path,
-    file_kind: DataFileKind,
+    file_reader: LineFileReaderBase,
     reporter: ConsoleReporter,
+    stops_at_end_of_file: bool,
     interval_s: float = DEFAULT_INTERVAL_S,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> DataPipeline:
@@ -320,21 +337,22 @@ def build_file_pipeline(
     Args:
         channel_id: The ThingSpeak channel.
         api_key: The write API key of the channel.
-        file_path: The file with the measurements.
-        file_kind: What the file holds, see DataFileKind.
+        file_reader: The reader of the data file.
         reporter: Tells the user what happens.
+        stops_at_end_of_file: True for a finished file: its end is told to the user;
+            False for a log, which may still get new lines.
         interval_s: Seconds between two uploads.
         transport: HTTP transport for ThingSpeak; tests pass an httpx.MockTransport.
     """
 
     def on_data(data: list[Data]) -> None:
         reporter.on_data(data)
-        reporter.on_end_of_file(data)
+        if stops_at_end_of_file:
+            reporter.on_end_of_file(data)
 
     return build_upload_pipeline(
         api_key=api_key,
-        file_path=file_path,
-        file_kind=file_kind,
+        file_reader=file_reader,
         interval_s=interval_s,
         channel_id=channel_id,
         transport=transport,
@@ -383,19 +401,21 @@ def port_can_be_opened(port: str) -> bool:
     return True
 
 
-def tell_file_verification(file_path: Path, file_kind: DataFileKind) -> bool:
+def tell_file_verification(
+    file_reader: LineFileReaderBase, file_kind: DataFileKind
+) -> bool:
     """
-    Checks the format of the file and tells the result.
+    Checks the format of the data file of a reader and tells the result.
 
     Args:
-        file_path: The data file.
-        file_kind: What the file holds, see DataFileKind.
+        file_reader: The reader of the data file; it goes back to the beginning.
+        file_kind: How the file is read, see DataFileKind.
 
     Returns:
         True if the file is fine; False if something is wrong (it is told on the
         standard error).
     """
-    verification = verify_data_file(file_path, file_kind)
+    verification = verify_data_file_reader(file_reader, file_kind)
     if verification.is_valid:
         print(
             f"El fichero está bien: {verification.line_count} líneas con datos.",
@@ -463,8 +483,12 @@ async def run_until_stopped_or_end_of_file(
     Args:
         pipeline: The pipeline to run.
         reporter: Tells when the file has no lines left (has_told_end_of_file).
-        stops_at_end_of_file: True for a data file, which is sent once and then the
-            program ends; False for the USB, which goes on until Ctrl+C.
+        stops_at_end_of_file: True for a finished file, which is sent once and then
+            the program ends; False for a log and the USB, which go on until Ctrl+C.
+
+    Raises:
+        OSError, LineFormatError, LogModifiedError: If the data file cannot be read any
+            more, or a line that was added is wrong.
     """
     pipeline_task = asyncio.create_task(pipeline.run())
     try:
@@ -483,6 +507,17 @@ async def run_until_stopped_or_end_of_file(
             await pipeline_task
 
 
+def does_order_stop_at_end_of_file(arguments: argparse.Namespace) -> bool:
+    """
+    Tells whether the order ends by itself: only "fichero", which reads a finished file.
+
+    Args:
+        arguments: The arguments of the order.
+    """
+    file_kind = FILE_KIND_OF_COMMAND_NAME.get(arguments.command)
+    return file_kind == "json_file"
+
+
 def start_file_upload(
     arguments: argparse.Namespace, api_key: str, reporter: ConsoleReporter
 ) -> DataPipeline | None:
@@ -498,15 +533,18 @@ def start_file_upload(
         The pipeline, or None if the file is not valid (it is told to the user).
     """
     file_kind = FILE_KIND_OF_COMMAND_NAME[arguments.command]
-    is_file_valid = tell_file_verification(arguments.fichero, file_kind)
+    file_reader = build_data_file_reader(arguments.fichero, file_kind)
+    is_file_valid = tell_file_verification(file_reader, file_kind)
     if not is_file_valid:
+        file_reader.close()
         return None
+    stops_at_end_of_file = does_order_stop_at_end_of_file(arguments)
     pipeline = build_file_pipeline(
         channel_id=arguments.canal,
         api_key=api_key,
-        file_path=arguments.fichero,
-        file_kind=file_kind,
+        file_reader=file_reader,
         reporter=reporter,
+        stops_at_end_of_file=stops_at_end_of_file,
         interval_s=arguments.intervalo,
     )
     print(
@@ -514,6 +552,8 @@ def start_file_upload(
         f"{arguments.intervalo:g} segundos. Pulsa Ctrl+C para parar.",
         flush=True,
     )
+    if not stops_at_end_of_file:
+        print("Al acabar las líneas, espero a que lleguen más.", flush=True)
     return pipeline
 
 
@@ -584,9 +624,18 @@ def exit_if_data_file_is_missing(
 
 def run_pipeline_until_ctrl_c(
     pipeline: DataPipeline, reporter: ConsoleReporter, stops_at_end_of_file: bool
-) -> None:
+) -> int:
     """
-    Runs the pipeline; on Ctrl+C tells "Parado." and the use of data.
+    Runs the pipeline; on Ctrl+C tells "Parado." and the use of data. If the data file
+    fails meanwhile, tells what is wrong and the use of data.
+
+    Args:
+        pipeline: The pipeline to run.
+        reporter: Tells the user what happens.
+        stops_at_end_of_file: Whether to end when the file is used up.
+
+    Returns:
+        The exit status: 0, or 1 if the data file failed.
     """
     try:
         asyncio.run(
@@ -597,15 +646,22 @@ def run_pipeline_until_ctrl_c(
     except KeyboardInterrupt:
         print("Parado.", flush=True)
         reporter.print_summary()
+    except (OSError, LineFormatError, LogModifiedError) as error:
+        error_text = messages.describe_file_error(error)
+        print(f"Error: {error_text}", file=sys.stderr, flush=True)
+        reporter.print_summary()
+        return 1
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """
-    Runs the command line until Ctrl+C, or until the file is used up.
+    Runs the command line until Ctrl+C, or until a finished file is used up.
 
     Returns:
-        The exit status: 0 after Ctrl+C, 1 if the port of the micro:bit cannot be
-        opened. Wrong arguments exit with status 2.
+        The exit status: 0 if it ended well or after Ctrl+C, 1 if the data file is
+        wrong or the port of the micro:bit cannot be opened. Wrong arguments exit with
+        status 2.
     """
     parser = build_parser()
     arguments = parser.parse_args(argv)
@@ -618,9 +674,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.WARNING, handlers=[SpanishConsoleHandler()])
 
     is_file_command = arguments.command in FILE_KIND_OF_COMMAND_NAME
+    stops_at_end_of_file = does_order_stop_at_end_of_file(arguments)
     reporter = ConsoleReporter(
         meter=TrafficMeter(),
-        seconds_between_messages=arguments.intervalo if is_file_command else None,
+        seconds_between_messages=(
+            arguments.intervalo if stops_at_end_of_file else None
+        ),
     )
     pipeline: DataPipeline | None
     if is_file_command:
@@ -630,8 +689,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     has_no_pipeline = pipeline is None
     if has_no_pipeline:
         return 1
-    run_pipeline_until_ctrl_c(cast(DataPipeline, pipeline), reporter, is_file_command)
-    return 0
+    return run_pipeline_until_ctrl_c(
+        cast(DataPipeline, pipeline), reporter, stops_at_end_of_file
+    )
 
 
 is_run_as_script = __name__ == "__main__"

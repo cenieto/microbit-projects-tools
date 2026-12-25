@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from microbit_projects_tools import messages
+from microbit_projects_tools.line_errors import LineFormatError, LogModifiedError
 from microbit_projects_tools.models.data import Data, DataError, DataFloat
 from microbit_projects_tools.readers.serial_port import SERIAL_PORT_KEY
 from microbit_projects_tools.senders.thingspeak import SendReport, ThingSpeakError
@@ -141,3 +142,18 @@ def test_describe_data_errors_tells_that_the_port_cannot_be_read() -> None:
     [text] = messages.describe_data_errors([error])
 
     assert "cierra MakeCode" in text
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_start"),
+    [
+        (LineFormatError("x", 3), "La línea 3 no está bien escrita."),
+        (LogModifiedError("x"), "Alguien ha cambiado la parte del fichero"),
+        (PermissionError(13, "x"), "No puedo abrir el fichero"),
+        (FileNotFoundError(2, "No such file"), "No puedo leer el fichero"),
+    ],
+)
+def test_describe_file_error_tells_what_to_check(
+    error: OSError | LineFormatError | LogModifiedError, expected_start: str
+) -> None:
+    assert messages.describe_file_error(error).startswith(expected_start)

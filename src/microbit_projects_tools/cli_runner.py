@@ -50,8 +50,8 @@ def file_arguments(
     file_kind: DataFileKind, channel_id: int, file_path: Path, interval_s: float
 ) -> list[str]:
     """
-    Returns the arguments of the order that uploads a data file: "fichero" for a JSON
-    file and "log" for a JSON log.
+    Returns the arguments of the order that uploads a data file: "fichero" for a
+    finished file and "log" for one that is still being written.
     """
     return [
         COMMAND_NAME_OF_FILE_KIND[file_kind],

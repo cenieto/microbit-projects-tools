@@ -4,6 +4,10 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from microbit_projects_tools.line_errors import (
+    LineFormatError,
+    UnfinishedLastLineError,
+)
 from microbit_projects_tools.models.data import (
     DataError,
     DataFloat,
@@ -26,48 +30,43 @@ def make_reader(path: Path) -> TextFileReader:
     )
 
 
-def test_returns_first_line_and_removes_it_in_place(tmp_path: Path) -> None:
+def test_get_data_returns_the_next_line_on_each_call(tmp_path: Path) -> None:
     path = tmp_path / "data.txt"
-    path.write_text("21.5\n1013.2\n55\n")
-    inode = path.stat().st_ino
+    path.write_text("21.5\n1013.2\n")
     reader = make_reader(path)
 
-    assert asyncio.run(reader._get_data()) == string_dictionary("21.5")
-    assert path.read_text() == "1013.2\n55\n"
-    assert path.stat().st_ino == inode
+    lines = [asyncio.run(reader._get_data()) for _ in range(2)]
 
-    assert asyncio.run(reader._get_data()) == string_dictionary("1013.2")
-    assert asyncio.run(reader._get_data()) == string_dictionary("55")
-    assert path.read_text() == ""
+    assert lines == [string_dictionary("21.5"), string_dictionary("1013.2")]
 
 
-def test_last_line_without_newline(tmp_path: Path) -> None:
+def test_get_does_not_change_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "data.txt"
+    path.write_text("21.5\n1013.2\n")
+
+    asyncio.run(make_reader(path).get())
+
+    assert path.read_text() == "21.5\n1013.2\n"
+
+
+def test_get_raises_when_the_last_line_has_no_line_ending(tmp_path: Path) -> None:
     path = tmp_path / "data.txt"
     path.write_text("only")
 
-    assert asyncio.run(make_reader(path)._get_data()) == string_dictionary("only")
-    assert path.read_text() == ""
+    with pytest.raises(UnfinishedLastLineError):
+        asyncio.run(make_reader(path).get())
 
 
-def test_crlf_line_endings(tmp_path: Path) -> None:
-    path = tmp_path / "data.txt"
-    path.write_bytes(b"first\r\nsecond\r\n")
-
-    assert asyncio.run(make_reader(path)._get_data()) == string_dictionary("first")
-    assert path.read_bytes() == b"second\r\n"
-
-
-def test_empty_file_raises(tmp_path: Path) -> None:
+def test_get_returns_an_empty_list_for_an_empty_file(tmp_path: Path) -> None:
     path = tmp_path / "data.txt"
     path.write_text("")
 
-    with pytest.raises(EOFError):
-        asyncio.run(make_reader(path)._get_data())
+    assert asyncio.run(make_reader(path).get()) == []
 
 
-def test_missing_file_raises(tmp_path: Path) -> None:
+def test_get_raises_when_the_file_does_not_exist(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
-        asyncio.run(make_reader(tmp_path / "missing.txt")._get_data())
+        asyncio.run(make_reader(tmp_path / "missing.txt").get())
 
 
 def test_get_returns_validated_float(tmp_path: Path) -> None:
@@ -105,10 +104,30 @@ def test_get_returns_validated_string(tmp_path: Path) -> None:
     assert data.value == "sunny"
 
 
-def test_get_invalid_value_gives_a_data_error_with_the_key(tmp_path: Path) -> None:
+def test_get_refuses_the_file_when_a_value_is_not_valid_for_the_dtype(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "data.txt"
+    path.write_text("21.5\nabc\n")
+    config = TextFileReaderConfig(file_path=path, key="temperature", dtype="float")
+
+    with pytest.raises(LineFormatError) as error_info:
+        asyncio.run(TextFileReader(config).get())
+
+    assert error_info.value.line_number == 2
+
+
+def test_get_gives_a_data_error_for_an_invalid_value_when_it_is_not_verified(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "data.txt"
     path.write_text("abc\n")
-    config = TextFileReaderConfig(file_path=path, key="temperature", dtype="float")
+    config = TextFileReaderConfig(
+        file_path=path,
+        key="temperature",
+        dtype="float",
+        verify_format_before_sending=False,
+    )
 
     (item,) = asyncio.run(TextFileReader(config).get())
 

@@ -11,6 +11,11 @@ from typing import cast
 
 import httpx
 
+from microbit_projects_tools.line_errors import (
+    LineFormatError,
+    LogModifiedError,
+    UnfinishedLastLineError,
+)
 from microbit_projects_tools.models.data import Data, DataError
 from microbit_projects_tools.readers.serial_port import SERIAL_PORT_KEY
 from microbit_projects_tools.senders.thingspeak import SendReport, ThingSpeakError
@@ -90,6 +95,51 @@ def describe_data_error(error: DataError) -> str:
             "MakeCode en el navegador, que puede estar usándolo."
         )
     return f"El valor de {error.key} no es un número: me lo salto."
+
+
+def describe_file_error(error: OSError | LineFormatError | LogModifiedError) -> str:
+    """
+    Returns what to tell the user when a data file cannot be read or is wrong.
+
+    Args:
+        error: What the reader of the file found.
+    """
+    is_line_wrong = isinstance(error, LineFormatError)
+    is_log_modified = isinstance(error, LogModifiedError)
+    is_file_probably_in_use = isinstance(error, PermissionError | BlockingIOError)
+    if is_line_wrong:
+        return describe_line_format_error(cast(LineFormatError, error))
+    if is_log_modified:
+        return (
+            "Alguien ha cambiado la parte del fichero que ya estaba leída. Solo se "
+            "pueden añadir líneas al final. Vuelve a empezar."
+        )
+    if is_file_probably_in_use:
+        return (
+            "No puedo abrir el fichero: puede que otro programa lo esté usando. "
+            "Ciérralo y vuelve a intentarlo."
+        )
+    return f"No puedo leer el fichero: {cast(OSError, error).strerror or error}."
+
+
+def describe_line_format_error(error: LineFormatError) -> str:
+    """
+    Returns what to tell the user when a line of a data file is not well written.
+
+    Args:
+        error: What is wrong, with the number of the line.
+    """
+    is_last_line_unfinished = isinstance(error, UnfinishedLastLineError)
+    if is_last_line_unfinished:
+        return (
+            f"La línea {error.line_number}, la última, no está terminada. Pulsa Intro "
+            "al final de esa línea y guarda el fichero."
+        )
+    return (
+        f"La línea {error.line_number} no está bien escrita. Mira si falta una coma, "
+        "una comilla o una llave, o si sobra alguna (por ejemplo comillas repetidas o "
+        "una coma al final)."
+    )
 
 
 def describe_entry(entry: str, fields: Mapping[str, str]) -> str:

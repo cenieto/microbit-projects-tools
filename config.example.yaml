@@ -2,8 +2,12 @@
 # The write API key is read from the THINGSPEAK_API_KEY environment variable.
 # The keys of each line of the file are the ThingSpeak fields: field1 ... field8.
 readers:
-  - reader_type: json_log   # or json_file, for a file with a JSON list of objects
+  # json_file: a finished file; others cannot change it while it is read.
+  # json_log: a file to which another program may still be adding lines.
+  # Both have one JSON object per line.
+  - reader_type: json_file
     file_path: datos.txt
+    verify_format_before_sending: true   # check the whole file before the first line
 
 senders:
   - sender_type: screen

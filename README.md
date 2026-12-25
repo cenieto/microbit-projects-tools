@@ -18,8 +18,8 @@ En Windows, el programa es una ventana (`estacion-thingspeak.exe`, sin instalar 
 
 1. El **número del canal** (*Channel ID*) y la **clave de escritura** (*Write API Key*).
 2. De dónde vienen los datos, en una de las tres pestañas:
-    - **Fichero**: un fichero JSON con una **lista** de objetos entre corchetes, como el de la etapa 0. Se pone los **segundos entre envíos** (20 por defecto, 15 como mínimo, que es lo que acepta ThingSpeak gratis) y se elige el **fichero** con el ratón. Al elegirlo, la ventana comprueba su formato y dice si está bien.
-    - **Log**: un fichero con **un objeto JSON en cada línea**, como el que guarda la consola de MakeCode. Mismos segundos entre envíos y misma comprobación al elegirlo.
+    - **Fichero**: un fichero **ya terminado** con un objeto JSON en cada línea, como el de la etapa 0 o el que guarda la consola de MakeCode. Se ponen los **segundos entre envíos** (20 por defecto, 15 como mínimo, que es lo que acepta ThingSpeak gratis) y se elige el **fichero** con el ratón. Al elegirlo, la ventana comprueba su formato y dice si está bien. Lo envía entero y se para solo.
+    - **Log**: un fichero como el anterior en el que **otro programa sigue añadiendo líneas**. Cuando las ha enviado todas, espera a que lleguen más, hasta que se pulsa **Parar**.
     - **USB**: el **puerto** de la micro:bit (por ejemplo `COM3`). **Buscar puertos** lo detecta solo: reconoce la micro:bit por sus identificadores USB (0D28:0204) y la deja elegida. El programa mira el cable cada segundo, coge todo lo que ha llegado y sube solo la última línea. Si no ha llegado nada, no sube nada.
 
 **Empezar a enviar** arranca y **Parar** detiene. En el cuadro de mensajes de abajo salen el resultado de la comprobación del fichero y el de cada envío (`Entrada N subida: ... (HTTPS 200; este mensaje ha gastado ...)`), o qué ha fallado.
@@ -28,23 +28,17 @@ La ventana no sube nada por sí misma: ejecuta la línea de órdenes (`estacion-
 
 **El consumo de datos.** El programa cuenta los bytes que pasan por la conexión, con el saludo de cada envío (el *handshake* de HTTPS), porque eso es lo que cobra una tarifa de datos. Cada envío abre su propia conexión, como hará la micro:bit con el módem. Tras cada mensaje dice cuánto ha gastado, la media por mensaje y el total, y calcula el consumo al día a ese ritmo. Con un fichero, al acabar las líneas escribe además el resumen: mensajes enviados, consumo total en MB, consumo medio por mensaje y consumo al día. 1 KB son 1000 bytes y 1 MB son 1 000 000 de bytes. No se cuentan las cabeceras TCP/IP de cada paquete (unos 40 bytes), que añade el sistema operativo.
 
-El fichero tiene que estar ya escrito del todo antes de empezar (el programa no lo sigue si crece) y ser válido para su pestaña. La pestaña **Fichero** pide un documento JSON con una lista de objetos entre corchetes, como este:
-
-```json
-[
-{"field1":1798101720,"field2":20,"field3":1013,"field4":50,"field5":3.9},
-{"field1":1798101740,"field2":21,"field3":1012,"field4":52,"field5":3.9}
-]
-```
-
-La pestaña **Log** pide un objeto JSON completo en cada línea (las líneas vacías se ignoran):
+Los ficheros de las dos pestañas tienen un objeto JSON completo en cada línea (las líneas vacías se ignoran):
 
 ```json
 {"field1":1798101720,"field2":20,"field3":1013,"field4":50,"field5":3.9}
 {"field1":1798101740,"field2":21,"field3":1012,"field4":52,"field5":3.9}
 ```
 
-El programa no adivina el formato: si un fichero está en la pestaña que no le toca, o tiene algo que no es JSON (comillas dobles repetidas, texto alrededor, una coma de más...), no sube nada y dice en qué línea está el error. El fichero no se modifica: el programa lo recorre de arriba abajo, un objeto por envío.
+Si una línea tiene algo que no es eso (comillas dobles repetidas, texto alrededor, una coma de más, corchetes...), el programa no sube nada y dice en qué línea está el error. El fichero no se modifica ni se guarda en memoria: el programa lo recorre de arriba abajo, una línea por envío.
+
+- En **Fichero**, todas las líneas, también la última, tienen que terminar con un salto de línea. En Windows, mientras se envía, los demás programas pueden leer el fichero, pero no cambiarlo. En Linux el bloqueo es solo un aviso (`flock`): un programa que no lo mire puede cambiarlo.
+- En **Log**, los demás programas pueden añadir líneas al final. Una última línea sin salto se deja para cuando esté completa. Si cambia la parte ya leída, el programa se para y lo dice.
 
 ### Construir el `.exe`
 
@@ -61,8 +55,8 @@ El workflow [windows-exe.yaml](.github/workflows/windows-exe.yaml) los construye
 ### La línea de órdenes
 
 ```
-estacion-thingspeak fichero --canal 1234567 --clave CLAVE --fichero datos.json
-estacion-thingspeak log --canal 1234567 --clave CLAVE --fichero datos.txt
+estacion-thingspeak fichero --canal 1234567 --clave CLAVE --fichero datos.txt
+estacion-thingspeak log --canal 1234567 --clave CLAVE --fichero registro.txt
 estacion-thingspeak usb --canal 1234567 --clave CLAVE --puerto COM3
 estacion-thingspeak puertos
 ```
@@ -77,9 +71,9 @@ estacion-thingspeak puertos
 | `--intervalo` | (`fichero`, `log`) Segundos entre dos subidas: 20 por defecto, 15 como mínimo |
 | `--puerto` | (`usb`) Puerto de la micro:bit |
 
-`fichero` sube un objeto de la lista por intervalo, y `log` una línea. No modifican el fichero. Cuando se acaba, escribe el resumen del consumo de datos y termina. `usb` mira el puerto cada segundo y sube la última línea que ha llegado, hasta que se para con `Ctrl+C`. `fichero` y `log` también se pueden parar con `Ctrl+C` antes de que acabe. Los mensajes normales salen por la salida estándar y los problemas por la de errores.
+`fichero` y `log` suben una línea por intervalo y no modifican el fichero. `fichero` escribe el resumen del consumo de datos cuando se acaba, y termina. `log` espera líneas nuevas y `usb` mira el puerto cada segundo y sube la última línea que ha llegado, los dos hasta que se paran con `Ctrl+C`. `fichero` también se puede parar con `Ctrl+C` antes de que acabe. Los mensajes normales salen por la salida estándar y los problemas por la de errores.
 
-Se ignoran las líneas sin objeto JSON y lo que haya alrededor del objeto, así que también vale una exportación CSV de la consola. Cada línea va a una entrada del canal:
+Cada línea va a una entrada del canal:
 
 | Campo | Clave de la línea | Dato |
 |---|---|---|
@@ -93,17 +87,18 @@ Se ignoran las líneas sin objeto JSON y lo que haya alrededor del objeto, así 
 
 El programa es una tubería (`DataPipeline`) que, una vez por intervalo, pide los datos a un *reader*, los pasa por los *transformers* y se los da a cada *sender*:
 
-- `readers/json_file.py` y `readers/json_log.py`: `JsonFileReader` lee un fichero JSON con una lista de objetos y `JsonLogReader` uno con un objeto JSON por línea (como escribe MakeCode); cada llamada devuelve un `DataInteger` o un `DataFloat` por clave del siguiente objeto.
+- `readers/line_reader.py`: `LineReaderBase`, el lector genérico de líneas. Junta un *chunker*, que saca las líneas de la fuente (`line_chunkers/`: fichero terminado, log o puerto serie), y un *parser*, que entiende cada línea (`line_parsers/`: JSON o un valor suelto).
+- `readers/json_file.py` y `readers/json_log.py`: `JsonFileReader` y `JsonLogReader`, para un fichero terminado y para un log; cada llamada devuelve los datos de la siguiente línea.
 - `ports.py`: busca el puerto de la micro:bit por sus identificadores USB.
 - `readers/serial_port.py`: `SerialPortReader` vacía el búfer del puerto de la micro:bit y se queda con la última línea.
 - `readers/timestamp.py`: la hora de la subida.
 - `senders/thingspeak.py`: `ThingSpeakSender` sube los datos al canal con su clave de escritura.
 - `traffic.py`: cuenta los bytes de la conexión, con el *handshake*, y calcula el consumo por mensaje y al día.
 - `upload.py`: monta la tubería de subida y comprueba lo que escribe el usuario (y el fichero de datos: claves `field1`..`field8` y valores numéricos). La usan la ventana y la línea de órdenes.
-- `gui.py`: la ventana (tkinter), con las pestañas *Fichero* y *USB*. Ejecuta la línea de órdenes con `cli_runner.py` y enseña lo que escribe.
+- `gui.py`: la ventana (tkinter), con las pestañas *Fichero*, *Log* y *USB*. Ejecuta la línea de órdenes con `cli_runner.py` y enseña lo que escribe.
 - `cli_runner.py`: arranca la línea de órdenes en otro proceso y pasa a una cola cada línea que escribe.
 - `messages.py`: traduce lo que pasa (errores de red, líneas sin JSON...) a mensajes cortos para la ventana.
-- `cli.py`: la línea de órdenes (`fichero` y `usb`), que monta la tubería, cuenta el consumo y la ejecuta hasta que se acaba el fichero (`fichero`) o hasta `Ctrl+C`.
+- `cli.py`: la línea de órdenes (`fichero`, `log` y `usb`), que monta la tubería, cuenta el consumo y la ejecuta hasta que se acaba el fichero (`fichero`) o hasta `Ctrl+C` (`log` y `usb`).
 
 La tubería también se puede montar desde un fichero YAML: copia [config.example.yaml](config.example.yaml) a `config.yaml` (git lo ignora) y ejecuta `python -m microbit_projects_tools.main`.
 

@@ -4,14 +4,17 @@ from urllib.parse import parse_qs
 
 import httpx
 import pytest
+import serial
 
 from microbit_projects_tools import cli
 from microbit_projects_tools.models.data import Data, DataError
 from microbit_projects_tools.ports import SerialPortInfo
-from microbit_projects_tools.readers import serial_port
+from microbit_projects_tools.readers.json_file import JsonFileReader
+from microbit_projects_tools.readers.json_log import JsonLogReader
 from microbit_projects_tools.readers.serial_port import SERIAL_PORT_KEY
 from microbit_projects_tools.senders.thingspeak import SendReport
 from microbit_projects_tools.traffic import TrafficMeter
+from microbit_projects_tools.upload import build_data_file_reader
 
 
 class FakeThingSpeak:
@@ -52,9 +55,9 @@ def test_file_pipeline_posts_one_line_per_cycle(tmp_path: Path) -> None:
     pipeline = cli.build_file_pipeline(
         channel_id=7,
         api_key="WRITEKEY",
-        file_path=path,
-        file_kind="json_log",
+        file_reader=build_data_file_reader(path, "json_file"),
         reporter=reporter,
+        stops_at_end_of_file=True,
         transport=httpx.MockTransport(server),
     )
 
@@ -83,9 +86,9 @@ def test_file_pipeline_tells_each_entry_with_the_answer_of_the_server(
     pipeline = cli.build_file_pipeline(
         channel_id=7,
         api_key="K",
-        file_path=path,
-        file_kind="json_log",
+        file_reader=build_data_file_reader(path, "json_file"),
         reporter=reporter,
+        stops_at_end_of_file=True,
         transport=httpx.MockTransport(FakeThingSpeak()),
     )
 
@@ -104,9 +107,9 @@ def test_file_pipeline_tells_the_use_of_data_when_the_file_is_used_up(
     pipeline = cli.build_file_pipeline(
         channel_id=7,
         api_key="K",
-        file_path=path,
-        file_kind="json_log",
+        file_reader=build_data_file_reader(path, "json_file"),
         reporter=reporter,
+        stops_at_end_of_file=True,
         transport=httpx.MockTransport(FakeThingSpeak()),
     )
 
@@ -129,9 +132,9 @@ def test_the_use_of_data_is_told_only_once_when_the_file_stays_used_up(
     pipeline = cli.build_file_pipeline(
         channel_id=7,
         api_key="K",
-        file_path=path,
-        file_kind="json_log",
+        file_reader=build_data_file_reader(path, "json_file"),
         reporter=reporter,
+        stops_at_end_of_file=True,
         transport=httpx.MockTransport(FakeThingSpeak()),
     )
 
@@ -188,7 +191,7 @@ def test_serial_pipeline_posts_only_when_a_line_arrived(
             pass
 
     port = FakePort()
-    monkeypatch.setattr(serial_port.serial, "Serial", lambda *a, **k: port)
+    monkeypatch.setattr(serial, "Serial", lambda *a, **k: port)
     server = FakeThingSpeak()
     reporter, lines, _ = make_reporter()
     pipeline = cli.build_serial_pipeline(
@@ -284,8 +287,8 @@ def test_main_runs_until_ctrl_c(
     assert status == 0
     assert built["channel_id"] == 7
     assert built["api_key"] == "ENVKEY"
-    assert built["file_path"] == path
-    assert built["file_kind"] == "json_file"
+    assert isinstance(built["file_reader"], JsonFileReader)
+    assert built["stops_at_end_of_file"] is True
     assert built["interval_s"] == 20.0
     assert capsys.readouterr().out.endswith("Parado.\n")
 
@@ -305,9 +308,10 @@ def test_file_command_tells_that_the_file_is_fine(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "datos.json"
-    path.write_text('[\n{"field1":5,"field2":20,"field3":1,"field4":2,"field5":3}\n]\n')
+    path.write_text('{"field1":5,"field2":20,"field3":1,"field4":2,"field5":3}\n')
+    reader = build_data_file_reader(path, "json_file")
 
-    cli.tell_file_verification(path, "json_file")
+    cli.tell_file_verification(reader, "json_file")
 
     assert "El fichero está bien: 1 líneas con datos." in capsys.readouterr().out
 
@@ -316,9 +320,10 @@ def test_file_command_warns_about_a_broken_line_on_the_error_output(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "datos.json"
-    path.write_text("[\n{temperatura:20}\n]\n")
+    path.write_text('{"field2":20}\n{temperatura:20}\n')
+    reader = build_data_file_reader(path, "json_file")
 
-    cli.tell_file_verification(path, "json_file")
+    cli.tell_file_verification(reader, "json_file")
 
     assert "Error: La línea 2" in capsys.readouterr().err
 
@@ -380,9 +385,9 @@ def test_run_until_stopped_or_end_of_file_ends_when_the_file_is_used_up(
     pipeline = cli.build_file_pipeline(
         channel_id=7,
         api_key="K",
-        file_path=path,
-        file_kind="json_log",
+        file_reader=build_data_file_reader(path, "json_file"),
         reporter=reporter,
+        stops_at_end_of_file=True,
         interval_s=0.01,
         transport=httpx.MockTransport(FakeThingSpeak()),
     )
@@ -436,23 +441,74 @@ def test_log_command_builds_the_pipeline_for_a_json_log(
     status = cli.main(["log", "--canal", "7", "--fichero", str(path)])
 
     assert status == 0
-    assert built["file_kind"] == "json_log"
+    assert isinstance(built["file_reader"], JsonLogReader)
+    assert built["stops_at_end_of_file"] is False
 
 
-def test_file_command_refuses_a_json_log_because_it_is_not_a_json_list(
+def test_log_pipeline_does_not_tell_that_there_are_no_lines_left(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    path = tmp_path / "datos.txt"
-    path.write_text('{"field2":21}\n{"field2":22}\n')
-    monkeypatch.setenv(cli.API_KEY_ENV, "ENVKEY")
-    monkeypatch.setattr(cli, "build_file_pipeline", pytest.fail)
+    path = tmp_path / "registro.txt"
+    path.write_text("")
+    reporter, lines, _ = make_reporter()
+    pipeline = cli.build_file_pipeline(
+        channel_id=7,
+        api_key="K",
+        file_reader=build_data_file_reader(path, "json_log"),
+        reporter=reporter,
+        stops_at_end_of_file=False,
+        transport=httpx.MockTransport(FakeThingSpeak()),
+    )
 
-    status = cli.main(["fichero", "--canal", "7", "--fichero", str(path)])
+    asyncio.run(pipeline.run_cycle())
+
+    assert lines == []
+
+
+def test_log_pipeline_posts_a_line_that_is_added_after_the_end(tmp_path: Path) -> None:
+    path = tmp_path / "registro.txt"
+    path.write_text('{"field2":21}\n')
+    server = FakeThingSpeak()
+    reporter, _, _ = make_reporter()
+    pipeline = cli.build_file_pipeline(
+        channel_id=7,
+        api_key="K",
+        file_reader=build_data_file_reader(path, "json_log"),
+        reporter=reporter,
+        stops_at_end_of_file=False,
+        transport=httpx.MockTransport(server),
+    )
+    asyncio.run(pipeline.run_cycle())
+    asyncio.run(pipeline.run_cycle())
+    with path.open("a") as log_file:
+        log_file.write('{"field2":22}\n')
+
+    asyncio.run(pipeline.run_cycle())
+
+    assert [form["field2"] for form in server.forms] == ["21", "22"]
+
+
+def test_run_pipeline_until_ctrl_c_tells_a_wrong_line_and_ends_with_status_1(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "registro.txt"
+    path.write_text("roto\n")
+    reporter, _, _ = make_reporter()
+    pipeline = cli.build_file_pipeline(
+        channel_id=7,
+        api_key="K",
+        file_reader=build_data_file_reader(path, "json_log"),
+        reporter=reporter,
+        stops_at_end_of_file=False,
+        transport=httpx.MockTransport(FakeThingSpeak()),
+    )
+
+    status = cli.run_pipeline_until_ctrl_c(
+        pipeline, reporter, stops_at_end_of_file=False
+    )
 
     assert status == 1
-    assert "Error: La línea 2 no está bien escrita" in capsys.readouterr().err
+    assert "Error: La línea 1 no está bien escrita" in capsys.readouterr().err
 
 
 def test_log_command_refuses_a_missing_file(

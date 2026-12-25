@@ -6,13 +6,13 @@ import httpx
 import pytest
 
 from microbit_projects_tools.models.data import Data, DataFloat
-from microbit_projects_tools.readers.json_file import JsonFileReaderConfig
-from microbit_projects_tools.readers.json_log import JsonLogReaderConfig
+from microbit_projects_tools.readers.json_file import JsonFileReader
+from microbit_projects_tools.readers.json_log import JsonLogReader
 from microbit_projects_tools.senders.thingspeak import SendReport
 from microbit_projects_tools.upload import (
     DataFileKind,
     UploadSettingsError,
-    build_reader_configuration_for_data_file,
+    build_data_file_reader,
     build_upload_pipeline,
     build_usb_pipeline,
     check_api_key,
@@ -40,16 +40,13 @@ def test_every_key_that_is_a_field_of_the_line_is_posted_to_that_field(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "prueba.json"
-    path.write_text(
-        '[\n{"field1":1798101720,"field3":120,"otra":1},\n{"field3":130.5}\n]\n'
-    )
+    path.write_text('{"field1":1798101720,"field3":120,"otra":1}\n{"field3":130.5}\n')
     server = FakeThingSpeak()
     entries: list[str] = []
     cycles: list[list[Data]] = []
     pipeline = build_upload_pipeline(
         api_key=" CLAVE ",
-        file_path=path,
-        file_kind="json_file",
+        file_reader=build_data_file_reader(path, "json_file"),
         transport=httpx.MockTransport(server),
         on_entry=lambda entry, fields: entries.append(entry),
         on_data=cycles.append,
@@ -76,8 +73,7 @@ def test_whole_numbers_are_posted_without_decimals_and_the_others_as_they_are(
     server = FakeThingSpeak()
     pipeline = build_upload_pipeline(
         api_key="K",
-        file_path=path,
-        file_kind="json_log",
+        file_reader=build_data_file_reader(path, "json_log"),
         transport=httpx.MockTransport(server),
     )
 
@@ -139,22 +135,16 @@ def write_lines(tmp_path: Path, text: str) -> Path:
     return path
 
 
-def test_verify_data_file_accepts_a_json_list_of_objects(tmp_path: Path) -> None:
-    path = write_lines(
-        tmp_path,
-        '[\n{"field2":20,"field4":50},\n{"field2":21,"field4":51}\n]\n',
-    )
+@pytest.mark.parametrize("file_kind", ["json_file", "json_log"])
+def test_verify_data_file_accepts_one_object_per_line(
+    tmp_path: Path, file_kind: DataFileKind
+) -> None:
+    path = write_lines(tmp_path, '{"field2":20}\n{"field2":21}\n')
 
-    result = verify_data_file(path, "json_file")
+    result = verify_data_file(path, file_kind)
 
     assert result.is_valid
     assert result.line_count == 2
-
-
-def test_verify_data_file_accepts_one_object_per_line(tmp_path: Path) -> None:
-    path = write_lines(tmp_path, '{"field2":20}\n{"field2":21}\n')
-
-    assert verify_data_file(path, "json_log").is_valid
 
 
 def test_verify_data_file_reports_the_line_that_is_not_json(tmp_path: Path) -> None:
@@ -169,11 +159,11 @@ def test_verify_data_file_reports_the_line_that_is_not_json(tmp_path: Path) -> N
 def test_verify_data_file_reports_a_value_that_is_not_a_number(
     tmp_path: Path,
 ) -> None:
-    path = write_lines(tmp_path, '{"field2":"mucha"}\n')
+    path = write_lines(tmp_path, '{"field2":20}\n\n{"field2":"mucha"}\n')
 
     result = verify_data_file(path, "json_log")
 
-    assert "no es un número" in result.problems[0]
+    assert result.problems == ["En la línea 3, el valor de field2 no es un número."]
 
 
 def test_verify_data_file_reports_a_key_that_is_not_a_field_only_once(
@@ -196,10 +186,30 @@ def test_verify_data_file_refuses_the_keys_that_are_not_field1_to_field8(
     assert not result.is_valid
 
 
-def test_verify_data_file_reports_an_empty_file(tmp_path: Path) -> None:
-    result = verify_data_file(write_lines(tmp_path, ""), "json_log")
+def test_verify_data_file_reports_a_finished_file_that_is_empty(tmp_path: Path) -> None:
+    result = verify_data_file(write_lines(tmp_path, ""), "json_file")
 
-    assert not result.is_valid
+    assert result.problems == ["El fichero no tiene ninguna línea con datos."]
+
+
+def test_verify_data_file_accepts_a_log_that_is_still_empty(tmp_path: Path) -> None:
+    assert verify_data_file(write_lines(tmp_path, ""), "json_log").is_valid
+
+
+def test_verify_data_file_asks_for_a_line_ending_in_the_last_line(
+    tmp_path: Path,
+) -> None:
+    path = write_lines(tmp_path, '{"field2":20}\n{"field2":21}')
+
+    result = verify_data_file(path, "json_file")
+
+    assert result.problems[0].startswith("La línea 2, la última, no está terminada.")
+
+
+def test_verify_data_file_tells_at_most_five_problems(tmp_path: Path) -> None:
+    path = write_lines(tmp_path, '{"field2":"x"}\n' * 8)
+
+    assert len(verify_data_file(path, "json_file").problems) == 5
 
 
 def test_verify_data_file_reports_a_file_that_cannot_be_read(tmp_path: Path) -> None:
@@ -209,7 +219,7 @@ def test_verify_data_file_reports_a_file_that_cannot_be_read(tmp_path: Path) -> 
 
 
 def test_verify_data_file_does_not_modify_the_file(tmp_path: Path) -> None:
-    text = '[\n{"field2":20},\n]\n'
+    text = '{"field2":20}\n'
     path = write_lines(tmp_path, text)
 
     verify_data_file(path, "json_file")
@@ -239,8 +249,7 @@ def test_file_pipeline_counts_the_bytes_with_the_meter_and_reports_the_status(
     reports: list[SendReport] = []
     pipeline = build_upload_pipeline(
         api_key="K",
-        file_path=path,
-        file_kind="json_log",
+        file_reader=build_data_file_reader(path, "json_log"),
         transport=httpx.MockTransport(FakeThingSpeak()),
         on_report=reports.append,
     )
@@ -250,58 +259,36 @@ def test_file_pipeline_counts_the_bytes_with_the_meter_and_reports_the_status(
     assert [(report.entry, report.status_code) for report in reports] == [("1", 200)]
 
 
+@pytest.mark.parametrize("file_kind", ["json_file", "json_log"])
 @pytest.mark.parametrize(
-    ("text", "file_kind"),
+    "text",
     [
-        pytest.param('{""field2"":21}\n', "json_log", id="doubled quotes"),
-        pytest.param('12.3 {"field2":21}\n', "json_log", id="text before the object"),
-        pytest.param('{"field2":21},\n', "json_log", id="comma after the object"),
-        pytest.param('[\n{"field2":21},\n]\n', "json_file", id="comma at the list end"),
-        pytest.param(
-            '{"field2":21}\n{"field2":22}\n',
-            "json_file",
-            id="a log read as a json file",
-        ),
-        pytest.param('[{"field2":21}]\n', "json_log", id="a json file read as a log"),
+        pytest.param('{""field2"":21}\n', id="doubled quotes"),
+        pytest.param('12.3 {"field2":21}\n', id="text before the object"),
+        pytest.param('{"field2":21},\n', id="comma after the object"),
+        pytest.param('[\n{"field2":21}\n]\n', id="list with brackets"),
     ],
 )
-def test_verify_data_file_refuses_what_is_not_valid_json_and_tells_the_line(
+def test_verify_data_file_refuses_what_is_not_one_object_per_line_and_tells_the_line(
     tmp_path: Path, text: str, file_kind: DataFileKind
 ) -> None:
     result = verify_data_file(write_lines(tmp_path, text), file_kind)
 
-    assert not result.is_valid
     assert len(result.problems) == 1
-    assert "no está bien escrita" in result.problems[0]
-    assert "línea" in result.problems[0].lower()
+    assert result.problems[0].startswith("La línea 1 no está bien escrita.")
 
 
-def test_build_reader_configuration_for_data_file_gives_the_json_file_reader_for_a_json_file(
+def test_build_data_file_reader_builds_the_json_file_reader_for_a_finished_file(
     tmp_path: Path,
 ) -> None:
-    path = tmp_path / "prueba.json"
+    reader = build_data_file_reader(tmp_path / "prueba.txt", "json_file")
 
-    assert build_reader_configuration_for_data_file(
-        path, "json_file"
-    ) == JsonFileReaderConfig(file_path=path)
+    assert isinstance(reader, JsonFileReader)
 
 
-def test_build_reader_configuration_for_data_file_gives_the_json_log_reader_for_a_json_log(
+def test_build_data_file_reader_builds_the_json_log_reader_for_a_log(
     tmp_path: Path,
 ) -> None:
-    path = tmp_path / "datos.txt"
+    reader = build_data_file_reader(tmp_path / "registro.txt", "json_log")
 
-    assert build_reader_configuration_for_data_file(
-        path, "json_log"
-    ) == JsonLogReaderConfig(file_path=path)
-
-
-def test_verify_data_file_says_that_the_file_is_not_well_written_when_the_list_has_no_line(
-    tmp_path: Path,
-) -> None:
-    path = tmp_path / "prueba.json"
-    path.write_text("[1, 2]")
-
-    result = verify_data_file(path, "json_file")
-
-    assert result.problems[0].startswith("El fichero no está bien escrito.")
+    assert isinstance(reader, JsonLogReader)

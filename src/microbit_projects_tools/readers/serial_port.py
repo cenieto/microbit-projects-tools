@@ -1,27 +1,23 @@
 """
 Reader of the lines that the micro:bit writes to its USB serial port.
 
-The micro:bit program writes one JSON object per line, as in json_log.py, and the values become Data in the same way. Each
-call to get() takes everything that has arrived at the port since the last call, so the
-buffer of the port never grows, and keeps only the LAST complete line: if several
-arrived, the older ones are out of date. A line that is still arriving is kept for the
-next call. If no complete line arrived, the result is empty and nothing is uploaded.
+The micro:bit program writes one JSON object per line, as in json_file.py. Each call to
+get() takes everything that has arrived at the port since the last call and keeps only
+the LAST complete line: if several arrived, the older ones are out of date. If no
+complete line arrived, the result is empty and nothing is uploaded.
 """
 
 import asyncio
-import json
-import logging
-from typing import Any, Literal, cast
+from typing import Any, Literal
 
 import serial
 from pydantic import Field
 
-from microbit_projects_tools.readers.abcs import DataReaderBase, ReaderAbstractConfig
-from microbit_projects_tools.readers.json_objects import (
-    json_object_to_data_dictionaries,
-)
-
-log = logging.getLogger(__name__)
+from microbit_projects_tools.line_chunkers.serial_line import SerialLineChunker
+from microbit_projects_tools.line_errors import LineFormatError
+from microbit_projects_tools.line_parsers.json_line import JsonLineParser
+from microbit_projects_tools.readers.abcs import ReaderAbstractConfig
+from microbit_projects_tools.readers.line_reader import LineReaderBase
 
 SERIAL_PORT_KEY = "serial_port"
 """Key of the DataError given when the port cannot be read."""
@@ -40,108 +36,72 @@ class SerialPortReaderConfig(ReaderAbstractConfig):
     baud_rate: int = Field(MICROBIT_BAUD_RATE, gt=0, description="Speed of the port.")
 
 
-class SerialPortReader(DataReaderBase):
+class SerialPortReader(LineReaderBase):
     """
     Reader that returns the values of the last line received at a serial port.
+
+    Unlike the readers of files, it skips the lines that are wrong: the first one after
+    opening the port usually arrives cut.
     """
 
-    def __init__(self, config: SerialPortReaderConfig):
+    def __init__(self, config: SerialPortReaderConfig) -> None:
         """
-        Initializes the reader; the port is opened by open() or the first get().
+        Builds the reader from its chunker and its parser; the port is opened by the
+        first get().
 
         Args:
-            config: The configuration for the SerialPortReader.
+            config: The configuration, with the name and the speed of the port.
         """
-        super().__init__(config)
-        self.config: SerialPortReaderConfig = config
-        self._port: serial.Serial | None = None
-        self._pending_text = ""
-
-    def open(self) -> None:
-        """
-        Opens the port, if it is not open.
-
-        Raises:
-            serial.SerialException: If the port does not exist or is in use, e.g. by
-                MakeCode in the browser.
-        """
-        is_port_closed = self._port is None
-        if is_port_closed:
-            self._port = serial.Serial(
-                self.config.port, self.config.baud_rate, timeout=0
-            )
-
-    def close(self) -> None:
-        """
-        Closes the port, if it is open.
-        """
-        is_port_open = self._port is not None
-        if is_port_open:
-            cast(serial.Serial, self._port).close()
-            self._port = None
+        super().__init__(
+            config,
+            line_chunker=SerialLineChunker(config.port, config.baud_rate),
+            line_parser=JsonLineParser(),
+        )
 
     async def _get_data(self) -> list[dict[str, Any]]:
         """
-        Takes everything that arrived at the port and returns the last line.
+        Takes everything that arrived at the port and parses the last line.
 
         Returns:
-            The dictionaries of the last complete line with a JSON object, see
-            json_object_to_data_dictionaries; an empty list if there is none. If the
-            port cannot be read, the dictionary of a DataError with the key
-            SERIAL_PORT_KEY; the port is closed, to open it again on the next call.
+            The dictionaries of the last complete line that is right; an empty list if
+            there is none. If the port cannot be read, the dictionary of a DataError
+            with the key SERIAL_PORT_KEY; the port is closed, to open it again on the
+            next call.
         """
         try:
-            text = await asyncio.to_thread(self._read_everything)
+            lines_received = await asyncio.to_thread(self._line_chunker.get_lines)
         except (serial.SerialException, OSError) as error:
             self.close()
-            return [
-                {
-                    "dtype": "error",
-                    "key": SERIAL_PORT_KEY,
-                    "value": str(error),
-                    "error_type": type(error).__name__,
-                }
-            ]
-        json_object = self._take_last_object(text)
-        has_no_complete_line = json_object is None
-        if has_no_complete_line:
-            return []
-        return json_object_to_data_dictionaries(cast(dict[str, Any], json_object))
+            return [build_dictionary_of_port_error(error)]
+        return self._parse_last_line_that_is_right(lines_received)
 
-    def _read_everything(self) -> str:
+    def _parse_last_line_that_is_right(
+        self, lines_received: list[str]
+    ) -> list[dict[str, Any]]:
         """
-        Reads all the bytes waiting at the port, opening it if needed.
-        """
-        self.open()
-        assert self._port is not None
-        waiting_byte_count = self._port.in_waiting
-        raw_bytes = self._port.read(waiting_byte_count) if waiting_byte_count else b""
-        return raw_bytes.decode("utf-8", errors="replace")
+        Returns the dictionaries of the last line that can be parsed.
 
-    def _take_last_object(self, text: str) -> dict[str, object] | None:
+        Args:
+            lines_received: The complete lines, in the order in which they arrived.
         """
-        Adds the text to what was pending and returns the object of the last complete
-        line that has one; the text after the last line ending stays pending.
-        """
-        *complete_lines, self._pending_text = (self._pending_text + text).split("\n")
-        for complete_line in reversed(complete_lines):
-            json_object = parse_json_object(complete_line)
-            has_found_object = json_object is not None
-            if has_found_object:
-                return json_object
-        return None
+        for line_text in reversed(lines_received):
+            try:
+                return self._line_parser.parse_line(line_text)
+            except LineFormatError:
+                continue
+        return []
 
 
-def parse_json_object(text: str) -> dict[str, Any] | None:
+def build_dictionary_of_port_error(error: Exception) -> dict[str, Any]:
     """
-    Returns the JSON object written in the text, or None if the whole text is not a
-    JSON object.
+    Returns the dictionary of the DataError that tells that the port failed.
+
+    Args:
+        error: What happened when the port was opened or read.
     """
-    try:
-        parsed = json.loads(text)
-    except json.JSONDecodeError:
-        return None
-    is_object = isinstance(parsed, dict)
-    if is_object:
-        return cast(dict[str, Any], parsed)
-    return None
+    return {
+        "dtype": "error",
+        "key": SERIAL_PORT_KEY,
+        "value": str(error),
+        "error_type": type(error).__name__,
+    }

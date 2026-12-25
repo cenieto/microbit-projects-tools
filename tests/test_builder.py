@@ -148,7 +148,6 @@ senders:
     assert isinstance(transformer, IdentityTransformer)
 
     assert [(d.key, d.value) for d in data] == [("t", 21.5), ("p", 1013.2)]
-    assert (tmp_path / "t.txt").read_text() == ""
 
 
 def test_builds_screen_sender() -> None:
@@ -207,7 +206,7 @@ def test_builds_simulated_reader() -> None:
 
 def test_build_reader_builds_a_json_file_reader(tmp_path: Path) -> None:
     path = tmp_path / "datos.json"
-    path.write_text('[{"field2":21}]')
+    path.write_text('{"field2":21}\n')
 
     reader = build_reader(JsonFileReaderConfig(file_path=path))
 

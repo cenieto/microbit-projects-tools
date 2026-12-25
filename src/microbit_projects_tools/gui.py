@@ -2,10 +2,11 @@
 Window of the weather station of microbit-projects: estacion-thingspeak.exe on Windows.
 
 The user writes the channel number, the write API key and the seconds between uploads
-and chooses where the data comes from, in one of three tabs: "Fichero" (a JSON file with
-a list of objects, picked with the mouse), "Log" (a file with one JSON object per line,
-as MakeCode writes it) or "USB" (the port of the micro:bit). "Empezar a enviar" starts the upload and "Parar" stops it;
-the log at the bottom tells how it goes.
+and chooses where the data comes from, in one of three tabs: "Fichero" (a finished file
+with one JSON object per line, picked with the mouse), "Log" (a file like that to which
+another program is still adding lines) or "USB" (the port of the micro:bit). "Empezar a
+enviar" starts the upload and "Parar" stops it; the messages at the bottom tell how it
+goes.
 
 The window does not upload anything itself: it runs the command line (cli.py) in
 another process and shows what it writes, so what the window does is what the order
@@ -51,7 +52,7 @@ from microbit_projects_tools.upload import (
 
 TITLE = "Estación meteorológica → ThingSpeak"
 FILE_TYPES = [
-    ("Ficheros de datos", "*.json *.txt *.csv"),
+    ("Ficheros de datos", "*.txt *.log *.json *.csv"),
     ("Todos los ficheros", "*.*"),
 ]
 POLL_MS = 100
@@ -110,12 +111,14 @@ class App:
         self._build_data_file_tab(
             "Fichero",
             "json_file",
-            "Un fichero JSON con una lista de medidas, entre corchetes [ ].",
+            "Un fichero ya terminado, con una medida en cada línea. Lo envía entero y "
+            "se para solo. Mientras lo envía, no se puede cambiar.",
         )
         self._build_data_file_tab(
             "Log",
             "json_log",
-            "Un fichero con una medida en cada línea, como el que guarda MakeCode.",
+            "Un fichero en el que otro programa sigue apuntando medidas, una en cada "
+            "línea. Al acabarlas, espera a que lleguen más, hasta que pulses Parar.",
         )
         self._build_usb_tab()
         self._build_buttons(frame)
@@ -432,7 +435,7 @@ class App:
         Enables or disables what the user can touch while the order runs.
 
         Args:
-            running: True while the order runs: the inputs and the other tab are
+            running: True while the order runs: the inputs and the other tabs are
                 disabled, and only Parar is enabled.
         """
         state_when_idle = "disabled" if running else "normal"
