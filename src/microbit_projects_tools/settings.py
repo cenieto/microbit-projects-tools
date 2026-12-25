@@ -12,11 +12,11 @@ YAML example:
 
     readers:
       - reader_type: text_file
-        data_configs: {key: temperature, dtype: float, units: C}
+        data_config: {key: temperature, dtype: float, units: C}
         file_path: data/temperature.txt
       - reader_type: sequence
         readers:
-          - {reader_type: text_file, data_configs: {key: pressure, dtype: float}, file_path: p.txt}
+          - {reader_type: text_file, data_config: {key: pressure, dtype: float}, file_path: p.txt}
 
     transformers:
       - transformer_type: identity

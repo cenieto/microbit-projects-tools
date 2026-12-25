@@ -47,10 +47,10 @@ def test_loads_readers_from_yaml(
         """
 readers:
   - reader_type: text_file
-    data_configs: {key: temperature, dtype: float, units: C}
+    data_config: {key: temperature, dtype: float, units: C}
     file_path: data/temperature.txt
   - reader_type: text_file
-    data_configs: {key: humidity, dtype: integer}
+    data_config: {key: humidity, dtype: integer}
     file_path: data/humidity.txt
 """
         + SENDERS,
@@ -61,39 +61,39 @@ readers:
     assert len(settings.readers) == 2
     first, second = settings.readers
     assert isinstance(first, TextFileReaderConfig)
-    assert first.data_configs == TextFileDataInfo(
+    assert first.data_config == TextFileDataInfo(
         key="temperature", dtype="float", units="C"
     )
     assert first.file_path == Path("data/temperature.txt")
     assert isinstance(second, TextFileReaderConfig)
-    assert second.data_configs == TextFileDataInfo(key="humidity", dtype="integer")
+    assert second.data_config == TextFileDataInfo(key="humidity", dtype="integer")
 
 
 def test_default_file_is_config_yaml_in_working_dir(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     (tmp_path / "config.yaml").write_text(
-        "readers:\n  - {reader_type: text_file, data_configs: {key: t, dtype: float}, file_path: t.txt}\n"
+        "readers:\n  - {reader_type: text_file, data_config: {key: t, dtype: float}, file_path: t.txt}\n"
         + SENDERS
     )
     monkeypatch.chdir(tmp_path)
 
     reader = Settings().readers[0]
     assert isinstance(reader, TextFileReaderConfig)
-    assert reader.data_configs.key == "t"
+    assert reader.data_config.key == "t"
 
 
 def test_env_overrides_yaml(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     use_settings_file(
         monkeypatch,
         tmp_path,
-        "readers:\n  - {reader_type: text_file, data_configs: {key: yaml, dtype: float}, file_path: t.txt}\n"
+        "readers:\n  - {reader_type: text_file, data_config: {key: yaml, dtype: float}, file_path: t.txt}\n"
         + SENDERS,
     )
     readers = [
         {
             "reader_type": "text_file",
-            "data_configs": {"key": "env", "dtype": "float"},
+            "data_config": {"key": "env", "dtype": "float"},
             "file_path": "e.txt",
         }
     ]
@@ -101,7 +101,7 @@ def test_env_overrides_yaml(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
 
     reader = Settings().readers[0]
     assert isinstance(reader, TextFileReaderConfig)
-    assert reader.data_configs.key == "env"
+    assert reader.data_config.key == "env"
 
 
 def test_settings_build_readers(
@@ -110,7 +110,7 @@ def test_settings_build_readers(
     use_settings_file(
         monkeypatch,
         tmp_path,
-        "readers:\n  - {reader_type: text_file, data_configs: {key: t, dtype: float}, file_path: t.txt}\n"
+        "readers:\n  - {reader_type: text_file, data_config: {key: t, dtype: float}, file_path: t.txt}\n"
         + SENDERS,
     )
 
@@ -132,17 +132,17 @@ def test_settings_are_frozen(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     [
         pytest.param("", id="empty file"),
         pytest.param(
-            "readers:\n  - {reader_type: ftp, data_configs: {key: t, dtype: float}}\n"
+            "readers:\n  - {reader_type: ftp, data_config: {key: t, dtype: float}}\n"
             + SENDERS,
             id="unknown reader_type",
         ),
         pytest.param(
-            "readers:\n  - {data_configs: {key: t, dtype: float}, file_path: t.txt}\n"
+            "readers:\n  - {data_config: {key: t, dtype: float}, file_path: t.txt}\n"
             + SENDERS,
             id="missing reader_type",
         ),
         pytest.param(
-            "readers:\n  - {reader_type: text_file, data_configs: {key: t, dtype: float}}\n"
+            "readers:\n  - {reader_type: text_file, data_config: {key: t, dtype: float}}\n"
             + SENDERS,
             id="missing file_path",
         ),

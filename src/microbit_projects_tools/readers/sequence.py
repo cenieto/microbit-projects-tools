@@ -122,5 +122,5 @@ def reader_key(reader: ReaderAbstract) -> str:
     """
     produces_a_single_data = isinstance(reader.config, SingleDataReaderAbstractConfig)
     if produces_a_single_data:
-        return cast(SingleDataReaderAbstractConfig, reader.config).data_configs.key
+        return cast(SingleDataReaderAbstractConfig, reader.config).data_config.key
     return reader.config.reader_type

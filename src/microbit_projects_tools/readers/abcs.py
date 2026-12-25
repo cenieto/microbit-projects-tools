@@ -22,11 +22,11 @@ class SingleDataReaderAbstractConfig(ReaderAbstractConfig):
     """
     Base configuration class for readers that produce a single Data.
 
-    A subclass can narrow data_configs to a subclass of DataInfo, to give default values
+    A subclass can narrow data_config to a subclass of DataInfo, to give default values
     or to accept only some dtypes.
     """
 
-    data_configs: DataInfo = Field(
+    data_config: DataInfo = Field(
         ..., description="The key, the dtype and the units of the Data."
     )
 

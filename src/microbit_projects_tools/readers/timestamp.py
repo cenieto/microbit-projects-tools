@@ -29,7 +29,7 @@ class TimestampReaderConfig(SingleDataReaderAbstractConfig):
     """
 
     reader_type: Literal["timestamp"] = "timestamp"
-    data_configs: TimestampDataInfo = Field(default_factory=TimestampDataInfo)
+    data_config: TimestampDataInfo = Field(default_factory=TimestampDataInfo)
 
 
 class TimestampReader(ReaderAbstract):
@@ -62,4 +62,4 @@ class TimestampReader(ReaderAbstract):
             fractions of a second.
         """
         current_time_text = datetime.now(UTC).isoformat(timespec="seconds")
-        return [build_data_or_report_error(self.config.data_configs, current_time_text)]
+        return [build_data_or_report_error(self.config.data_config, current_time_text)]

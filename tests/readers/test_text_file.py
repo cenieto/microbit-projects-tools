@@ -24,7 +24,7 @@ from microbit_projects_tools.readers.text_file import (
 def make_reader(path: Path) -> TextFileReader:
     return TextFileReader(
         TextFileReaderConfig(
-            file_path=path, data_configs=TextFileDataInfo(key="test", dtype="string")
+            file_path=path, data_config=TextFileDataInfo(key="test", dtype="string")
         )
     )
 
@@ -73,7 +73,7 @@ def test_get_returns_validated_float(tmp_path: Path) -> None:
     path.write_text("21.5\n")
     config = TextFileReaderConfig(
         file_path=path,
-        data_configs=TextFileDataInfo(key="temperature", dtype="float", units="C"),
+        data_config=TextFileDataInfo(key="temperature", dtype="float", units="C"),
     )
 
     (data,) = asyncio.run(TextFileReader(config).get())
@@ -86,7 +86,7 @@ def test_get_returns_validated_integer(tmp_path: Path) -> None:
     path = tmp_path / "data.txt"
     path.write_text("55\n")
     config = TextFileReaderConfig(
-        file_path=path, data_configs=TextFileDataInfo(key="humidity", dtype="integer")
+        file_path=path, data_config=TextFileDataInfo(key="humidity", dtype="integer")
     )
 
     (data,) = asyncio.run(TextFileReader(config).get())
@@ -112,7 +112,7 @@ def test_get_refuses_the_file_when_a_value_is_not_valid_for_the_dtype(
     path = tmp_path / "data.txt"
     path.write_text("21.5\nabc\n")
     config = TextFileReaderConfig(
-        file_path=path, data_configs=TextFileDataInfo(key="temperature", dtype="float")
+        file_path=path, data_config=TextFileDataInfo(key="temperature", dtype="float")
     )
 
     with pytest.raises(LineFormatError) as error_info:
@@ -128,7 +128,7 @@ def test_get_gives_a_data_error_for_an_invalid_value_when_it_is_not_verified(
     path.write_text("abc\n")
     config = TextFileReaderConfig(
         file_path=path,
-        data_configs=TextFileDataInfo(key="temperature", dtype="float"),
+        data_config=TextFileDataInfo(key="temperature", dtype="float"),
         verify_format_before_sending=False,
     )
 
@@ -141,7 +141,7 @@ def test_get_gives_a_data_error_for_an_invalid_value_when_it_is_not_verified(
 def test_invalid_dtype_rejected_at_config() -> None:
     with pytest.raises(ValidationError):
         TextFileReaderConfig(
-            file_path=Path("x"), data_configs=TextFileDataInfo(key="k", dtype="flot")
+            file_path=Path("x"), data_config=TextFileDataInfo(key="k", dtype="flot")
         )  # type: ignore[arg-type]
 
 
@@ -149,7 +149,7 @@ def test_unknown_config_field_rejected() -> None:
     with pytest.raises(ValidationError):
         TextFileReaderConfig(
             file_path=Path("x"),
-            data_configs=TextFileDataInfo(key="k", dtype="float"),
+            data_config=TextFileDataInfo(key="k", dtype="float"),
             uniit="C",
         )  # type: ignore[call-arg]
 

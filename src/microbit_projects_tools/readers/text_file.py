@@ -31,7 +31,7 @@ class TextFileReaderConfig(LineFileReaderConfig, SingleDataReaderAbstractConfig)
     """
 
     reader_type: Literal["text_file"] = "text_file"
-    data_configs: TextFileDataInfo
+    data_config: TextFileDataInfo
 
 
 class TextFileReader(LineFileReaderBase):
@@ -54,5 +54,5 @@ class TextFileReader(LineFileReaderBase):
         super().__init__(
             config,
             line_chunker=FileLineChunker(config.file_path),
-            line_parser=SingleValueLineParser(config.data_configs),
+            line_parser=SingleValueLineParser(config.data_config),
         )

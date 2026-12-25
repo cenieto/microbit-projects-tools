@@ -60,8 +60,8 @@ def test_defaults_produce_data_with_key_and_unit(config: SimulatedReaderConfig) 
 
     assert isinstance(data, DataFloat)
     assert (data.key, data.units) == (
-        config.data_configs.key,
-        config.data_configs.units,
+        config.data_config.key,
+        config.data_config.units,
     )
 
 
@@ -174,7 +174,7 @@ def test_invalid_config_rejected(overrides: dict[str, object]) -> None:
 
 def test_changing_the_key_keeps_the_default_units() -> None:
     config = SimulatedTemperatureReaderConfig.model_validate(
-        {"data_configs": {"key": "field2"}}
+        {"data_config": {"key": "field2"}}
     )
 
-    assert (config.data_configs.key, config.data_configs.units) == ("field2", "C")
+    assert (config.data_config.key, config.data_config.units) == ("field2", "C")

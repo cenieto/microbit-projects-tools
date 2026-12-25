@@ -35,7 +35,7 @@ class FakeReader(ReaderAbstract):
 
 class FailingReader(ReaderAbstract):
     def __init__(self, key: str, error: BaseException) -> None:
-        super().__init__(SingleDataReaderAbstractConfig(data_configs=DataInfo(key=key)))
+        super().__init__(SingleDataReaderAbstractConfig(data_config=DataInfo(key=key)))
         self.error = error
 
     async def get(self) -> list[Data]:
@@ -49,7 +49,7 @@ def sequence(
         readers=[
             {
                 "reader_type": "text_file",
-                "data_configs": {"key": "k", "dtype": "float"},
+                "data_config": {"key": "k", "dtype": "float"},
                 "file_path": "x",
             }
         ]
@@ -138,7 +138,7 @@ def test_config_parses_nested_sequences() -> None:
         "readers": [
             {
                 "reader_type": "text_file",
-                "data_configs": {"key": "t", "dtype": "float"},
+                "data_config": {"key": "t", "dtype": "float"},
                 "file_path": "t.txt",
             },
             {
@@ -146,7 +146,7 @@ def test_config_parses_nested_sequences() -> None:
                 "readers": [
                     {
                         "reader_type": "text_file",
-                        "data_configs": {"key": "p", "dtype": "float"},
+                        "data_config": {"key": "p", "dtype": "float"},
                         "file_path": "p.txt",
                     }
                 ],

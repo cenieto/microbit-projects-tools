@@ -55,7 +55,7 @@ from microbit_projects_tools.transformers.identity import (
 def test_builds_text_file_reader() -> None:
     config = TextFileReaderConfig(
         file_path=Path("data.txt"),
-        data_configs=TextFileDataInfo(key="t", dtype="float"),
+        data_config=TextFileDataInfo(key="t", dtype="float"),
     )
 
     reader = build_reader(config)
@@ -69,13 +69,13 @@ def test_unregistered_config_raises() -> None:
         pass
 
     with pytest.raises(ValueError, match="Nothing registered for UnknownConfig"):
-        build_reader(UnknownConfig(data_configs=DataInfo(key="t")))
+        build_reader(UnknownConfig(data_config=DataInfo(key="t")))
 
 
 def text_file(key: str, path: Path) -> dict[str, object]:
     return {
         "reader_type": "text_file",
-        "data_configs": {"key": key, "dtype": "float"},
+        "data_config": {"key": key, "dtype": "float"},
         "file_path": str(path),
     }
 
@@ -108,7 +108,7 @@ def test_unregistered_nested_config_raises() -> None:
         pass
 
     config = SequenceReaderConfig.model_construct(
-        readers=[UnknownConfig(data_configs=DataInfo(key="t"))]  # type: ignore[list-item]
+        readers=[UnknownConfig(data_config=DataInfo(key="t"))]  # type: ignore[list-item]
     )
 
     with pytest.raises(ValueError, match="Nothing registered for UnknownConfig"):
@@ -124,10 +124,10 @@ def test_build_from_settings_reads_all(
     settings_path.write_text(
         f"""
 readers:
-  - {{reader_type: text_file, data_configs: {{key: t, dtype: float, units: C}}, file_path: {tmp_path / "t.txt"}}}
+  - {{reader_type: text_file, data_config: {{key: t, dtype: float, units: C}}, file_path: {tmp_path / "t.txt"}}}
   - reader_type: sequence
     readers:
-      - {{reader_type: text_file, data_configs: {{key: p, dtype: float}}, file_path: {tmp_path / "p.txt"}}}
+      - {{reader_type: text_file, data_config: {{key: p, dtype: float}}, file_path: {tmp_path / "p.txt"}}}
 transformers:
   - {{transformer_type: identity, key: t}}
 senders:

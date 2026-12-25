@@ -31,7 +31,7 @@ def test_returns_current_utc_time_as_iso_string() -> None:
 
 def test_custom_key() -> None:
     reader = TimestampReader(
-        TimestampReaderConfig(data_configs=TimestampDataInfo(key="measured_at"))
+        TimestampReaderConfig(data_config=TimestampDataInfo(key="measured_at"))
     )
 
     (data,) = asyncio.run(reader.get())

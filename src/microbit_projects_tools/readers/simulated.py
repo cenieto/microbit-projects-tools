@@ -91,7 +91,7 @@ class SimulatedReaderConfig(SingleDataReaderAbstractConfig):
     Base configuration of the simulated readers; subclasses set realistic defaults.
     """
 
-    data_configs: SimulatedDataInfo
+    data_config: SimulatedDataInfo
     mean: float = Field(..., description="Average value over a day.")
     daily_amplitude: Amplitude
     peak_hour: Hour
@@ -127,7 +127,7 @@ class SimulatedTemperatureReaderConfig(SimulatedReaderConfig):
     """
 
     reader_type: Literal["simulated_temperature"] = "simulated_temperature"
-    data_configs: SimulatedTemperatureDataInfo = Field(
+    data_config: SimulatedTemperatureDataInfo = Field(
         default_factory=SimulatedTemperatureDataInfo
     )
     mean: float = 18.0
@@ -146,7 +146,7 @@ class SimulatedPressureReaderConfig(SimulatedReaderConfig):
     """
 
     reader_type: Literal["simulated_pressure"] = "simulated_pressure"
-    data_configs: SimulatedPressureDataInfo = Field(
+    data_config: SimulatedPressureDataInfo = Field(
         default_factory=SimulatedPressureDataInfo
     )
     mean: float = 1013.25
@@ -165,7 +165,7 @@ class SimulatedHumidityReaderConfig(SimulatedReaderConfig):
     """
 
     reader_type: Literal["simulated_humidity"] = "simulated_humidity"
-    data_configs: SimulatedHumidityDataInfo = Field(
+    data_config: SimulatedHumidityDataInfo = Field(
         default_factory=SimulatedHumidityDataInfo
     )
     mean: float = 65.0
@@ -261,6 +261,6 @@ class SimulatedReader(ReaderAbstract):
         value = min(max(value, self.config.minimum), self.config.maximum)
         return [
             build_data_or_report_error(
-                self.config.data_configs, round(value, self.config.decimals)
+                self.config.data_config, round(value, self.config.decimals)
             )
         ]
