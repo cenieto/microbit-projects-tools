@@ -284,7 +284,7 @@ def build_data_file_reader(
 
 
 def assemble_pipeline(
-    reader: ReaderAbstract[Data],
+    reader: ReaderAbstract,
     api_key: str,
     interval_s: float,
     channel_id: int | None,

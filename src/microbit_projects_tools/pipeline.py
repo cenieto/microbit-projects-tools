@@ -36,7 +36,7 @@ class DataPipeline:
     def __init__(
         self,
         config: DataPipelineConfig,
-        reader: ReaderAbstract[Data],
+        reader: ReaderAbstract,
         senders: Sequence[SenderAbstract],
         transformers: Sequence[TransformerAbstract] = (),
     ):

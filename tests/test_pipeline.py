@@ -15,7 +15,7 @@ from microbit_projects_tools.transformers.abcs import (
 )
 
 
-class CountingReader(ReaderAbstract[Data]):
+class CountingReader(ReaderAbstract):
     """Returns the cycle number as data."""
 
     def __init__(self) -> None:
@@ -95,7 +95,7 @@ def test_transformers_run_in_order_before_senders() -> None:
 
 
 def test_without_transformers_data_reaches_senders_unmodified() -> None:
-    class FixedReader(ReaderAbstract[Data]):
+    class FixedReader(ReaderAbstract):
         def __init__(self, data: list[Data]) -> None:
             super().__init__(ReaderAbstractConfig())
             self.data = data

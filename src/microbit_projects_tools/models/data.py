@@ -22,8 +22,10 @@ class DataInfo(BaseModel):
     What is known about a reading apart from its value.
     """
 
+    model_config = ConfigDict(extra="forbid")
+
     key: str
-    dtype: Dtype | Literal["error"] | None = Field(
+    dtype: Dtype | None = Field(
         None,
         description="The type of the value; None to take it from the value itself.",
     )
@@ -38,7 +40,6 @@ class DataBase(DataInfo):
     model_config = ConfigDict(frozen=True)
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4)
-    dtype: Dtype | Literal["error"]
 
     @model_validator(mode="before")
     @classmethod
@@ -91,7 +92,7 @@ class DataError(DataBase):
     Stands in for the data of a reader that failed.
     """
 
-    dtype: Literal["error"] = "error"
+    dtype: Literal["error"] = "error"  # type: ignore[assignment]
     value: str = Field(..., description="The error message.")
     error_type: str = Field(..., description="The class name of the exception.")
 
@@ -149,61 +150,33 @@ Data = Annotated[
 data_adapter = TypeAdapter(Data)
 
 
-def build_data_dictionary(data_info: DataInfo, value: Any) -> dict[str, Any]:
-    """
-    Puts together what is known about a reading and its value.
-
-    Args:
-        data_info: The key, the units and the dtype, if it is known.
-        value: The value that was read.
-
-    Returns:
-        A dictionary that data_adapter.validate_python turns into Data. Without a
-        dtype, the type of the value decides it, see find_dtype_of_data.
-    """
-    data_dictionary: dict[str, Any] = {
-        "key": data_info.key,
-        "units": data_info.units,
-        "value": value,
-    }
-    has_dtype = data_info.dtype is not None
-    if has_dtype:
-        data_dictionary["dtype"] = data_info.dtype
-    return data_dictionary
-
-
-def validate_data_dictionary_or_report_error(data_dictionary: dict[str, Any]) -> Data:
-    """
-    Turns a dictionary into Data with data_adapter.validate_python.
-
-    Args:
-        data_dictionary: The dictionary, see build_data_dictionary.
-
-    Returns:
-        The Data, or a DataError with the key of the dictionary if it is not valid.
-    """
-    try:
-        return data_adapter.validate_python(data_dictionary)
-    except ValidationError as error:
-        first_problem = error.errors()[0]["msg"]
-        return DataError(
-            key=str(data_dictionary.get("key", "")),
-            value=first_problem,
-            error_type=type(error).__name__,
-        )
-
-
 def build_data_or_report_error(data_info: DataInfo, value: Any) -> Data:
     """
-    Builds the Data of a value.
+    Builds the Data of a value with data_adapter.validate_python.
 
     Args:
-        data_info: The key, the units and the dtype, if it is known.
+        data_info: The key, the units and the dtype. Without a dtype, the type of the
+            value decides it, see find_dtype_of_data.
         value: The value that was read.
 
     Returns:
         The Data, or a DataError with the same key if the value is not valid, so the
         other values of the same read are not lost.
     """
-    data_dictionary = build_data_dictionary(data_info, value)
-    return validate_data_dictionary_or_report_error(data_dictionary)
+    raw_data: dict[str, Any] = {
+        "key": data_info.key,
+        "units": data_info.units,
+        "value": value,
+    }
+    has_dtype = data_info.dtype is not None
+    if has_dtype:
+        raw_data["dtype"] = data_info.dtype
+    try:
+        return data_adapter.validate_python(raw_data)
+    except ValidationError as error:
+        first_problem = error.errors()[0]["msg"]
+        return DataError(
+            key=data_info.key,
+            value=first_problem,
+            error_type=type(error).__name__,
+        )

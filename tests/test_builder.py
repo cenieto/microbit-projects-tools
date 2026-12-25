@@ -222,7 +222,7 @@ def test_build_reader_builds_a_json_log_reader(tmp_path: Path) -> None:
     assert isinstance(reader, JsonLogReader)
 
 
-def test_build_reader_gives_the_data_configs_to_the_parser_without_building_them(
+def test_build_reader_gives_the_data_configs_to_the_parser(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "datos.txt"

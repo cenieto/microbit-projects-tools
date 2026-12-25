@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Sequence
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Literal, cast
 
 from pydantic import Field
 
@@ -48,7 +48,7 @@ ReaderConfig = Annotated[
 SequenceReaderConfig.model_rebuild()
 
 
-class SequenceReader(ReaderAbstract[Data]):
+class SequenceReader(ReaderAbstract):
     """
     Reader that calls several readers concurrently and returns all their data.
     """
@@ -56,7 +56,7 @@ class SequenceReader(ReaderAbstract[Data]):
     def __init__(
         self,
         config: SequenceReaderConfig,
-        readers: Sequence[ReaderAbstract[Data]],
+        readers: Sequence[ReaderAbstract],
     ):
         """
         Initializes the SequenceReader.
@@ -108,7 +108,7 @@ class SequenceReader(ReaderAbstract[Data]):
         return data
 
 
-def reader_key(reader: ReaderAbstract[Any]) -> str:
+def reader_key(reader: ReaderAbstract) -> str:
     """
     Returns the key used in the DataError of a failed reader: the key of its
     configuration if it has one, otherwise its reader_type.

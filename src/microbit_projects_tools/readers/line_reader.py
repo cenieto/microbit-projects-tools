@@ -24,7 +24,7 @@ from microbit_projects_tools.line_errors import LineFormatError
 from microbit_projects_tools.line_parsers.abcs import LineParserBase
 from microbit_projects_tools.models.data import Data, DataError
 from microbit_projects_tools.readers.abcs import (
-    DataReaderAbstract,
+    ReaderAbstract,
     ReaderAbstractConfig,
 )
 
@@ -41,7 +41,7 @@ class ParsedLine:
     """One Data per value of the line; a DataError for each value that is not valid."""
 
 
-class LineReaderBase(DataReaderAbstract):
+class LineReaderBase(ReaderAbstract):
     """
     Reader that returns the data of one line per call to get().
 

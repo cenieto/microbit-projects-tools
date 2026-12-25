@@ -13,7 +13,6 @@ from microbit_projects_tools.models.data import (
     DataInteger,
     DataString,
 )
-from microbit_projects_tools.readers.abcs import SingleDataReaderAbstractConfig
 
 
 @pytest.fixture
@@ -26,8 +25,8 @@ def parser_with_configurations() -> JsonLineParser:
     """A parser that expects field2, a float in °C, and field4, of any type."""
     return JsonLineParser(
         [
-            SingleDataReaderAbstractConfig(key="field2", dtype="float", units="C"),
-            SingleDataReaderAbstractConfig(key="field4", units="%"),
+            DataInfo(key="field2", dtype="float", units="C"),
+            DataInfo(key="field4", units="%"),
         ]
     )
 

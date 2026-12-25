@@ -48,7 +48,7 @@ from microbit_projects_tools.transformers.identity import (
     IdentityTransformerConfig,
 )
 
-READERS: dict[type[ReaderAbstractConfig], type[ReaderAbstract[Any]]] = {
+READERS: dict[type[ReaderAbstractConfig], type[ReaderAbstract]] = {
     TextFileReaderConfig: TextFileReader,
     JsonFileReaderConfig: JsonFileReader,
     JsonLogReaderConfig: JsonLogReader,
@@ -75,7 +75,7 @@ TRANSFORMERS: dict[type[TransformerAbstractConfig], type[TransformerAbstract]] =
 BuildableConfig = (
     ReaderAbstractConfig | SenderAbstractConfig | TransformerAbstractConfig
 )
-Buildable = ReaderAbstract[Any] | SenderAbstract | TransformerAbstract
+Buildable = ReaderAbstract | SenderAbstract | TransformerAbstract
 
 
 def build(config: BuildableConfig) -> Buildable:
@@ -113,8 +113,7 @@ def build(config: BuildableConfig) -> Buildable:
 def build_dependencies_of_configuration(config: BuildableConfig) -> dict[str, Any]:
     """
     Builds the objects of the fields of a configuration that are themselves
-    buildable configurations, or lists of them. The fields in
-    fields_that_are_not_built, if the configuration has it, are left out.
+    buildable configurations, or lists of them.
 
     Args:
         config: The configuration whose fields are inspected.
@@ -123,13 +122,7 @@ def build_dependencies_of_configuration(config: BuildableConfig) -> dict[str, An
         The built objects by the name of the field they come from.
     """
     dependencies: dict[str, Any] = {}
-    fields_that_are_not_built: frozenset[str] = getattr(
-        config, "fields_that_are_not_built", frozenset()
-    )
     for field_name in type(config).model_fields:
-        is_only_information = field_name in fields_that_are_not_built
-        if is_only_information:
-            continue
         field_value = getattr(config, field_name)
         is_buildable_configuration = isinstance(field_value, BuildableConfig)
         is_list_of_buildable_configurations = isinstance(field_value, list) and any(
@@ -142,7 +135,7 @@ def build_dependencies_of_configuration(config: BuildableConfig) -> dict[str, An
     return dependencies
 
 
-def build_reader(config: ReaderAbstractConfig) -> ReaderAbstract[Any]:
+def build_reader(config: ReaderAbstractConfig) -> ReaderAbstract:
     """
     Builds the reader that matches the given configuration; see build().
     """

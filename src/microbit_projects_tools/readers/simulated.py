@@ -17,13 +17,16 @@ import random
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
-from microbit_projects_tools.models.data import build_data_dictionary
+from microbit_projects_tools.models.data import (
+    Data,
+    build_data_or_report_error,
+)
 from microbit_projects_tools.readers.abcs import (
-    DataReaderBase,
+    ReaderAbstract,
     SingleDataReaderAbstractConfig,
 )
 
@@ -136,7 +139,7 @@ class SimulatedHumidityReaderConfig(SimulatedReaderConfig):
     decimals: Decimals = 1
 
 
-class SimulatedReader(DataReaderBase):
+class SimulatedReader(ReaderAbstract):
     """
     Data reader that returns a simulated measurement; see the module docstring.
     """
@@ -194,14 +197,14 @@ class SimulatedReader(DataReaderBase):
         angle = 2 * math.pi * (hour - self.config.peak_hour) / 24
         return self.config.daily_amplitude * math.cos(angle)
 
-    async def _get_data(
+    async def get(
         self,
-    ) -> list[dict[str, Any]]:
+    ) -> list[Data]:
         """
         Returns the simulated value at the current time.
 
         Returns:
-            The dictionary of the value, clamped to [minimum, maximum] and rounded to
+            The Data of the value, clamped to [minimum, maximum] and rounded to
             `decimals`.
         """
         now = self._clock()
@@ -217,4 +220,6 @@ class SimulatedReader(DataReaderBase):
             self.config.mean + self.daily_cycle(self.simulated_time(now)) + self._drift
         )
         value = min(max(value, self.config.minimum), self.config.maximum)
-        return [build_data_dictionary(self.config, round(value, self.config.decimals))]
+        return [
+            build_data_or_report_error(self.config, round(value, self.config.decimals))
+        ]

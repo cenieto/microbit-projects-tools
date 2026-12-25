@@ -17,7 +17,7 @@ from microbit_projects_tools.readers.sequence import (
 )
 
 
-class FakeReader(ReaderAbstract[Data]):
+class FakeReader(ReaderAbstract):
     """Returns a fixed value after a delay, and records when it started and ended."""
 
     def __init__(self, key: str, delay: float, log: list[str]):
@@ -33,7 +33,7 @@ class FakeReader(ReaderAbstract[Data]):
         return [DataFloat(key=self.key, value=1.0)]
 
 
-class FailingReader(ReaderAbstract[Data]):
+class FailingReader(ReaderAbstract):
     def __init__(self, key: str, error: BaseException) -> None:
         super().__init__(SingleDataReaderAbstractConfig(key=key, dtype="float"))
         self.error = error
@@ -43,7 +43,7 @@ class FailingReader(ReaderAbstract[Data]):
 
 
 def sequence(
-    *readers: ReaderAbstract[Data],
+    *readers: ReaderAbstract,
 ) -> SequenceReader:
     config = SequenceReaderConfig(
         readers=[
@@ -109,7 +109,7 @@ def test_failure_in_nested_sequence_returns_data_error() -> None:
 
 
 def test_reader_without_key_uses_reader_type() -> None:
-    class NoKeyFailingReader(ReaderAbstract[Data]):
+    class NoKeyFailingReader(ReaderAbstract):
         def __init__(self) -> None:
             super().__init__(ReaderAbstractConfig(reader_type="custom"))
 

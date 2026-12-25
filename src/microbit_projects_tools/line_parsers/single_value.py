@@ -3,8 +3,11 @@ Parser of a line with a single value, such as "21.5".
 """
 
 from microbit_projects_tools.line_parsers.abcs import LineParserBase
-from microbit_projects_tools.models.data import Data, build_data_or_report_error
-from microbit_projects_tools.readers.abcs import SingleDataReaderAbstractConfig
+from microbit_projects_tools.models.data import (
+    Data,
+    DataInfo,
+    build_data_or_report_error,
+)
 
 
 class SingleValueLineParser(LineParserBase):
@@ -12,11 +15,11 @@ class SingleValueLineParser(LineParserBase):
     Parser of lines whose whole text is the value; the configuration says the rest.
     """
 
-    def __init__(self, data_config: SingleDataReaderAbstractConfig) -> None:
+    def __init__(self, data_config: DataInfo) -> None:
         """
         Args:
-            data_config: Says the key, the dtype and the units of the values. Without a
-                dtype, every value is a text.
+            data_config: The key, the dtype and the units of the values, e.g. a
+                SingleDataReaderAbstractConfig. Without a dtype, every value is a text.
         """
         self._data_config = data_config
 

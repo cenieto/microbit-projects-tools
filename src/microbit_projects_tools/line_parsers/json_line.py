@@ -15,7 +15,6 @@ from microbit_projects_tools.models.data import (
     DataInfo,
     build_data_or_report_error,
 )
-from microbit_projects_tools.readers.abcs import SingleDataReaderAbstractConfig
 
 
 class DefaultDataInfoByKey(defaultdict[str, DataInfo]):
@@ -44,9 +43,7 @@ class JsonLineParser(LineParserBase):
     end, a list, two objects... are errors: the line is not guessed.
     """
 
-    def __init__(
-        self, data_configs: list[SingleDataReaderAbstractConfig] | None = None
-    ) -> None:
+    def __init__(self, data_configs: list[DataInfo] | None = None) -> None:
         """
         Args:
             data_configs: The key, the dtype and the units of each value; the object
@@ -60,9 +57,7 @@ class JsonLineParser(LineParserBase):
         else:
             self._data_config_by_key = {
                 data_config.key: data_config
-                for data_config in cast(
-                    list[SingleDataReaderAbstractConfig], data_configs
-                )
+                for data_config in cast(list[DataInfo], data_configs)
             }
 
     def parse_line(self, line_text: str) -> list[Data]:
