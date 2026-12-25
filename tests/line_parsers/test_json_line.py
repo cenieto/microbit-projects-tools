@@ -1,11 +1,15 @@
 import pytest
 
 from microbit_projects_tools.line_errors import LineFormatError
-from microbit_projects_tools.line_parsers.json_line import JsonLineParser
+from microbit_projects_tools.line_parsers.json_line import (
+    DefaultDataInfoByKey,
+    JsonLineParser,
+)
 from microbit_projects_tools.models.data import (
     Data,
     DataError,
     DataFloat,
+    DataInfo,
     DataInteger,
     DataString,
 )
@@ -108,3 +112,15 @@ def test_parse_line_refuses_what_is_not_one_whole_object(
 ) -> None:
     with pytest.raises(LineFormatError):
         parser.parse_line(line_text)
+
+
+def test_default_data_info_by_key_gives_a_data_info_with_the_key() -> None:
+    assert DefaultDataInfoByKey()["field2"] == DataInfo(key="field2")
+
+
+def test_default_data_info_by_key_does_not_store_what_it_returns() -> None:
+    data_info_by_key = DefaultDataInfoByKey()
+
+    data_info_by_key["field2"]
+
+    assert len(data_info_by_key) == 0

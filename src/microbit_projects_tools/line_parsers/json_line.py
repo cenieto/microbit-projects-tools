@@ -5,7 +5,7 @@ Parser of a line with one complete JSON object, as the micro:bit writes them:
 """
 
 import json
-from collections.abc import Mapping
+from collections import defaultdict
 from typing import Any, cast
 
 from microbit_projects_tools.line_errors import LineFormatError
@@ -16,6 +16,24 @@ from microbit_projects_tools.models.data import (
     build_data_or_report_error,
 )
 from microbit_projects_tools.readers.abcs import SingleDataReaderAbstractConfig
+
+
+class DefaultDataInfoByKey(defaultdict[str, DataInfo]):
+    """
+    Dictionary that has a DataInfo for any key: one with that key and nothing else.
+
+    A plain defaultdict does not tell its factory which key is missing. Unlike it, this
+    one does not store what it returns, so it is always empty.
+    """
+
+    def __missing__(self, key: str) -> DataInfo:
+        """
+        Returns the DataInfo of a key, without storing it.
+
+        Args:
+            key: The key that was looked up.
+        """
+        return DataInfo(key=key)
 
 
 class JsonLineParser(LineParserBase):
@@ -35,10 +53,10 @@ class JsonLineParser(LineParserBase):
                 must have exactly these keys, in any order. None to accept any key: the
                 dtype comes from the type of each value and there are no units.
         """
-        self._data_config_by_key: dict[str, SingleDataReaderAbstractConfig] | None
-        accepts_any_key = data_configs is None
-        if accepts_any_key:
-            self._data_config_by_key = None
+        self._accepts_any_key = data_configs is None
+        self._data_config_by_key: dict[str, DataInfo]
+        if self._accepts_any_key:
+            self._data_config_by_key = DefaultDataInfoByKey()
         else:
             self._data_config_by_key = {
                 data_config.key: data_config
@@ -63,19 +81,10 @@ class JsonLineParser(LineParserBase):
                 not those of the configurations.
         """
         json_object = parse_json_object(line_text)
-        accepts_any_key = self._data_config_by_key is None
-        data_info_by_key: Mapping[str, DataInfo]
-        if accepts_any_key:
-            data_info_by_key = {
-                json_key: DataInfo(key=json_key) for json_key in json_object
-            }
-        else:
-            data_info_by_key = cast(
-                dict[str, SingleDataReaderAbstractConfig], self._data_config_by_key
-            )
-            raise_if_keys_are_different(set(json_object), set(data_info_by_key))
+        if not self._accepts_any_key:
+            raise_if_keys_are_different(set(json_object), set(self._data_config_by_key))
         return [
-            build_data_or_report_error(data_info_by_key[json_key], json_value)
+            build_data_or_report_error(self._data_config_by_key[json_key], json_value)
             for json_key, json_value in json_object.items()
         ]
 
