@@ -4,21 +4,25 @@ Reader of a text file with one value per line, such as "21.5".
 
 from typing import Literal
 
+from pydantic import Field
+
 from microbit_projects_tools.line_chunkers.file_line import FileLineChunker
 from microbit_projects_tools.line_parsers.single_value import SingleValueLineParser
-from microbit_projects_tools.readers.abcs import DataReaderAbstractConfig
+from microbit_projects_tools.models.data import Dtype
+from microbit_projects_tools.readers.abcs import SingleDataReaderAbstractConfig
 from microbit_projects_tools.readers.line_reader import (
     LineFileReaderBase,
     LineFileReaderConfig,
 )
 
 
-class TextFileReaderConfig(LineFileReaderConfig, DataReaderAbstractConfig):
+class TextFileReaderConfig(LineFileReaderConfig, SingleDataReaderAbstractConfig):
     """
     Configuration class for the TextFileReader.
     """
 
     reader_type: Literal["text_file"] = "text_file"
+    dtype: Dtype = Field(..., description="The type of the values of the file.")
 
 
 class TextFileReader(LineFileReaderBase):
@@ -36,7 +40,7 @@ class TextFileReader(LineFileReaderBase):
 
         Args:
             config: The configuration, with the path of the file and the dtype, the key
-                and the unit of the values.
+                and the units of the values.
         """
         super().__init__(
             config,

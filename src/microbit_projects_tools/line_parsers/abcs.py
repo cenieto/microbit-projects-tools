@@ -6,16 +6,17 @@ It does not know where the line comes from.
 """
 
 from abc import ABC, abstractmethod
-from typing import Any
+
+from microbit_projects_tools.models.data import Data
 
 
 class LineParserBase(ABC):
     """
-    Turns the text of a line into the dictionaries of its data.
+    Turns the text of a line into its Data.
     """
 
     @abstractmethod
-    def parse_line(self, line_text: str) -> list[dict[str, Any]]:
+    def parse_line(self, line_text: str) -> list[Data]:
         """
         Parses a line.
 
@@ -23,8 +24,8 @@ class LineParserBase(ABC):
             line_text: The line, without its line ending.
 
         Returns:
-            One dictionary per value, with what data_adapter.validate_python needs to
-            instantiate it, see DataReaderBase.
+            One Data per value of the line. A value that is not valid gives a DataError
+            with its key, so the other values of the line are not lost.
 
         Raises:
             LineFormatError: If the line does not have the expected structure.

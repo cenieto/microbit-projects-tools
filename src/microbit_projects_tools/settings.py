@@ -14,7 +14,7 @@ YAML example:
       - reader_type: text_file
         key: temperature
         dtype: float
-        unit: C
+        units: C
         file_path: data/temperature.txt
       - reader_type: sequence
         readers:

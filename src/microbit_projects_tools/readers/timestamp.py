@@ -3,14 +3,14 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from microbit_projects_tools.models.data import build_data_dictionary
 from microbit_projects_tools.readers.abcs import (
-    DataReaderAbstractConfig,
     DataReaderBase,
-    build_data_dictionary,
+    SingleDataReaderAbstractConfig,
 )
 
 
-class TimestampReaderConfig(DataReaderAbstractConfig):
+class TimestampReaderConfig(SingleDataReaderAbstractConfig):
     """
     Configuration class for the TimestampReader.
     """

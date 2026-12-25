@@ -12,7 +12,7 @@ from collections import deque
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import cast
 
 from pydantic import Field
 
@@ -22,11 +22,10 @@ from microbit_projects_tools.line_chunkers.abcs import (
 )
 from microbit_projects_tools.line_errors import LineFormatError
 from microbit_projects_tools.line_parsers.abcs import LineParserBase
-from microbit_projects_tools.models.data import DataError
+from microbit_projects_tools.models.data import Data, DataError
 from microbit_projects_tools.readers.abcs import (
-    DataReaderBase,
+    DataReaderAbstract,
     ReaderAbstractConfig,
-    validate_data_dictionary_or_report_error,
 )
 
 
@@ -38,11 +37,11 @@ class ParsedLine:
 
     line_number: int
     """The number of the line, starting at 1; empty lines count too."""
-    data_dictionaries: list[dict[str, Any]]
-    """One dictionary per value of the line, see DataReaderBase."""
+    data: list[Data]
+    """One Data per value of the line; a DataError for each value that is not valid."""
 
 
-class LineReaderBase(DataReaderBase):
+class LineReaderBase(DataReaderAbstract):
     """
     Reader that returns the data of one line per call to get().
 
@@ -62,7 +61,7 @@ class LineReaderBase(DataReaderBase):
         Args:
             config: The configuration of the reader.
             line_chunker: Takes the lines out of the source.
-            line_parser: Turns each line into dictionaries of data.
+            line_parser: Turns each line into Data.
         """
         super().__init__(config)
         self._line_chunker = line_chunker
@@ -76,12 +75,12 @@ class LineReaderBase(DataReaderBase):
         """
         self._line_chunker.close()
 
-    async def _get_data(self) -> list[dict[str, Any]]:
+    async def get(self) -> list[Data]:
         """
         Reads and parses the next line.
 
         Returns:
-            The dictionaries of the line; an empty list if there are no lines.
+            The Data of the line; an empty list if there are no lines.
 
         Raises:
             LineFormatError: If the line is wrong; it has the number of the line.
@@ -90,7 +89,7 @@ class LineReaderBase(DataReaderBase):
         has_no_line = parsed_line is None
         if has_no_line:
             return []
-        return cast(ParsedLine, parsed_line).data_dictionaries
+        return cast(ParsedLine, parsed_line).data
 
     def _parse_next_line(self) -> ParsedLine | None:
         """
@@ -131,11 +130,11 @@ class LineReaderBase(DataReaderBase):
         Parses a line, adding its number to the error if it is wrong.
         """
         try:
-            data_dictionaries = self._line_parser.parse_line(line_text)
+            data = self._line_parser.parse_line(line_text)
         except LineFormatError as error:
             error.line_number = self._line_number
             raise
-        return ParsedLine(self._line_number, data_dictionaries)
+        return ParsedLine(self._line_number, data)
 
 
 class LineFileReaderConfig(ReaderAbstractConfig):
@@ -171,13 +170,13 @@ class LineFileReaderBase(LineReaderBase):
         Args:
             config: The configuration of the reader.
             line_chunker: Takes the lines out of the file.
-            line_parser: Turns each line into dictionaries of data.
+            line_parser: Turns each line into Data.
         """
         super().__init__(config, line_chunker, line_parser)
         self._file_line_chunker = line_chunker
         self._is_verification_pending = config.verify_format_before_sending
 
-    async def _get_data(self) -> list[dict[str, Any]]:
+    async def get(self) -> list[Data]:
         """
         Reads and parses the next line; the first time, checks the whole file before,
         if the configuration asks for it.
@@ -188,7 +187,7 @@ class LineFileReaderBase(LineReaderBase):
         if self._is_verification_pending:
             await asyncio.to_thread(self.verify_format)
             self._is_verification_pending = False
-        return await super()._get_data()
+        return await super().get()
 
     def verify_format(self) -> None:
         """
@@ -234,7 +233,7 @@ class LineFileReaderBase(LineReaderBase):
 
 def raise_if_a_value_is_not_valid_data(parsed_line: ParsedLine) -> None:
     """
-    Checks the values of a line with data_adapter.validate_python.
+    Checks that every value of a line is valid.
 
     Args:
         parsed_line: The line.
@@ -242,8 +241,7 @@ def raise_if_a_value_is_not_valid_data(parsed_line: ParsedLine) -> None:
     Raises:
         LineFormatError: If a value is not valid Data, e.g. a text for a float, or null.
     """
-    for data_dictionary in parsed_line.data_dictionaries:
-        data = validate_data_dictionary_or_report_error(data_dictionary)
+    for data in parsed_line.data:
         is_value_wrong = isinstance(data, DataError)
         if is_value_wrong:
             raise LineFormatError(

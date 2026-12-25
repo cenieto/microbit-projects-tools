@@ -6,9 +6,9 @@ from pydantic import TypeAdapter, ValidationError
 
 from microbit_projects_tools.models.data import Data, DataError, DataFloat
 from microbit_projects_tools.readers.abcs import (
-    DataReaderAbstractConfig,
     ReaderAbstract,
     ReaderAbstractConfig,
+    SingleDataReaderAbstractConfig,
 )
 from microbit_projects_tools.readers.sequence import (
     ReaderConfig,
@@ -35,7 +35,7 @@ class FakeReader(ReaderAbstract[Data]):
 
 class FailingReader(ReaderAbstract[Data]):
     def __init__(self, key: str, error: BaseException) -> None:
-        super().__init__(DataReaderAbstractConfig(key=key, dtype="float"))
+        super().__init__(SingleDataReaderAbstractConfig(key=key, dtype="float"))
         self.error = error
 
     async def get(self) -> list[Data]:

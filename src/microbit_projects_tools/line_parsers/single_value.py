@@ -2,13 +2,9 @@
 Parser of a line with a single value, such as "21.5".
 """
 
-from typing import Any
-
 from microbit_projects_tools.line_parsers.abcs import LineParserBase
-from microbit_projects_tools.readers.abcs import (
-    DataReaderAbstractConfig,
-    build_data_dictionary,
-)
+from microbit_projects_tools.models.data import Data, build_data_or_report_error
+from microbit_projects_tools.readers.abcs import SingleDataReaderAbstractConfig
 
 
 class SingleValueLineParser(LineParserBase):
@@ -16,14 +12,15 @@ class SingleValueLineParser(LineParserBase):
     Parser of lines whose whole text is the value; the configuration says the rest.
     """
 
-    def __init__(self, config: DataReaderAbstractConfig) -> None:
+    def __init__(self, data_config: SingleDataReaderAbstractConfig) -> None:
         """
         Args:
-            config: Says the dtype, the key and the unit of the values.
+            data_config: Says the key, the dtype and the units of the values. Without a
+                dtype, every value is a text.
         """
-        self._config = config
+        self._data_config = data_config
 
-    def parse_line(self, line_text: str) -> list[dict[str, Any]]:
+    def parse_line(self, line_text: str) -> list[Data]:
         """
         Parses a line.
 
@@ -31,7 +28,7 @@ class SingleValueLineParser(LineParserBase):
             line_text: The line, without its line ending.
 
         Returns:
-            The dictionary of the value. Whether the text is valid for the dtype is
-            left to data_adapter.validate_python.
+            The Data of the value, or a DataError if the text is not valid for the
+            dtype.
         """
-        return [build_data_dictionary(self._config, line_text)]
+        return [build_data_or_report_error(self._data_config, line_text)]

@@ -48,7 +48,7 @@ readers:
   - reader_type: text_file
     key: temperature
     dtype: float
-    unit: C
+    units: C
     file_path: data/temperature.txt
   - reader_type: text_file
     key: humidity
@@ -63,10 +63,10 @@ readers:
     assert len(settings.readers) == 2
     first, second = settings.readers
     assert isinstance(first, TextFileReaderConfig)
-    assert (first.key, first.dtype, first.unit) == ("temperature", "float", "C")
+    assert (first.key, first.dtype, first.units) == ("temperature", "float", "C")
     assert first.file_path == Path("data/temperature.txt")
     assert isinstance(second, TextFileReaderConfig)
-    assert (second.key, second.dtype, second.unit) == ("humidity", "integer", None)
+    assert (second.key, second.dtype, second.units) == ("humidity", "integer", None)
 
 
 def test_default_file_is_config_yaml_in_working_dir(

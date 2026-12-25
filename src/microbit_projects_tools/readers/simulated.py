@@ -21,10 +21,10 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import Field, model_validator
 
+from microbit_projects_tools.models.data import build_data_dictionary
 from microbit_projects_tools.readers.abcs import (
-    DataReaderAbstractConfig,
     DataReaderBase,
-    build_data_dictionary,
+    SingleDataReaderAbstractConfig,
 )
 
 # The rules live in the types so that subclasses, which redefine the fields to change
@@ -47,7 +47,7 @@ Reversion = Annotated[
 Decimals = Annotated[int, Field(ge=0, description="Decimals of the returned value.")]
 
 
-class SimulatedReaderConfig(DataReaderAbstractConfig):
+class SimulatedReaderConfig(SingleDataReaderAbstractConfig):
     """
     Base configuration of the simulated readers; subclasses set realistic defaults.
     """
@@ -89,7 +89,7 @@ class SimulatedTemperatureReaderConfig(SimulatedReaderConfig):
 
     reader_type: Literal["simulated_temperature"] = "simulated_temperature"
     key: str = "temperature"
-    unit: str | None = "C"
+    units: str | None = "C"
     mean: float = 18.0
     daily_amplitude: Amplitude = 6.0
     peak_hour: Hour = 15.0
@@ -107,7 +107,7 @@ class SimulatedPressureReaderConfig(SimulatedReaderConfig):
 
     reader_type: Literal["simulated_pressure"] = "simulated_pressure"
     key: str = "pressure"
-    unit: str | None = "hPa"
+    units: str | None = "hPa"
     mean: float = 1013.25
     daily_amplitude: Amplitude = 0.8
     peak_hour: Hour = 10.0
@@ -125,7 +125,7 @@ class SimulatedHumidityReaderConfig(SimulatedReaderConfig):
 
     reader_type: Literal["simulated_humidity"] = "simulated_humidity"
     key: str = "humidity_relative"
-    unit: str | None = "%"
+    units: str | None = "%"
     mean: float = 65.0
     daily_amplitude: Amplitude = 15.0
     peak_hour: Hour = 5.0

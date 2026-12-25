@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from microbit_projects_tools.line_errors import LineFormatError
 from microbit_projects_tools.models.data import DataFloat, DataInteger
 from microbit_projects_tools.readers.json_file import (
     JsonFileReader,
@@ -55,3 +56,16 @@ def test_get_raises_when_the_file_does_not_exist(tmp_path: Path) -> None:
 def test_config_rejects_an_unknown_field(tmp_path: Path) -> None:
     with pytest.raises(ValidationError):
         JsonFileReaderConfig(file_path=tmp_path, fichero="x")  # type: ignore[call-arg]
+
+
+def test_get_refuses_the_file_when_a_line_has_other_keys_than_the_data_configs(
+    file_path: Path,
+) -> None:
+    config = JsonFileReaderConfig.model_validate(
+        {"file_path": file_path, "data_configs": [{"key": "field2"}]}
+    )
+
+    with pytest.raises(LineFormatError) as error_info:
+        asyncio.run(JsonFileReader(config).get())
+
+    assert error_info.value.line_number == 1

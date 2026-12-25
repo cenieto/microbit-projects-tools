@@ -8,6 +8,11 @@ readers:
   - reader_type: json_file
     file_path: datos.txt
     verify_format_before_sending: true   # check the whole file before the first line
+    # Optional: the data of each line. Every line must have exactly these keys. Without
+    # it any key is accepted, and the type of each value decides its dtype.
+    # data_configs:
+    #   - {key: field1, dtype: integer, units: s}
+    #   - {key: field2, dtype: float, units: C}
 
 senders:
   - sender_type: screen

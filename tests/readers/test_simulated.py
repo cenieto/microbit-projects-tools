@@ -59,7 +59,7 @@ def test_defaults_produce_data_with_key_and_unit(config: SimulatedReaderConfig) 
     (data,) = asyncio.run(SimulatedReader(config, clock=FakeClock()).get())
 
     assert isinstance(data, DataFloat)
-    assert (data.key, data.unit) == (config.key, config.unit)
+    assert (data.key, data.units) == (config.key, config.units)
 
 
 @pytest.mark.parametrize("config", ALL_CONFIGS, ids=lambda c: c.reader_type)

@@ -8,7 +8,8 @@ complete line arrived, the result is empty and nothing is uploaded.
 """
 
 import asyncio
-from typing import Any, Literal
+import logging
+from typing import Literal
 
 import serial
 from pydantic import Field
@@ -16,8 +17,11 @@ from pydantic import Field
 from microbit_projects_tools.line_chunkers.serial_line import SerialLineChunker
 from microbit_projects_tools.line_errors import LineFormatError
 from microbit_projects_tools.line_parsers.json_line import JsonLineParser
-from microbit_projects_tools.readers.abcs import ReaderAbstractConfig
+from microbit_projects_tools.models.data import Data, DataError
+from microbit_projects_tools.readers.abcs import DictDataReaderAbstractConfig
 from microbit_projects_tools.readers.line_reader import LineReaderBase
+
+log = logging.getLogger(__name__)
 
 SERIAL_PORT_KEY = "serial_port"
 """Key of the DataError given when the port cannot be read."""
@@ -26,7 +30,7 @@ MICROBIT_BAUD_RATE = 115200
 """The speed of the USB serial port of the micro:bit."""
 
 
-class SerialPortReaderConfig(ReaderAbstractConfig):
+class SerialPortReaderConfig(DictDataReaderAbstractConfig):
     """
     Configuration class for the SerialPortReader.
     """
@@ -55,31 +59,28 @@ class SerialPortReader(LineReaderBase):
         super().__init__(
             config,
             line_chunker=SerialLineChunker(config.port, config.baud_rate),
-            line_parser=JsonLineParser(),
+            line_parser=JsonLineParser(config.data_configs),
         )
 
-    async def _get_data(self) -> list[dict[str, Any]]:
+    async def get(self) -> list[Data]:
         """
         Takes everything that arrived at the port and parses the last line.
 
         Returns:
-            The dictionaries of the last complete line that is right; an empty list if
-            there is none. If the port cannot be read, the dictionary of a DataError
-            with the key SERIAL_PORT_KEY; the port is closed, to open it again on the
-            next call.
+            The Data of the last complete line that is right; an empty list if there is
+            none. If the port cannot be read, a DataError with the key SERIAL_PORT_KEY;
+            the port is closed, to open it again on the next call.
         """
         try:
             lines_received = await asyncio.to_thread(self._line_chunker.get_lines)
         except (serial.SerialException, OSError) as error:
             self.close()
-            return [build_dictionary_of_port_error(error)]
+            return [DataError.from_exception(SERIAL_PORT_KEY, error)]
         return self._parse_last_line_that_is_right(lines_received)
 
-    def _parse_last_line_that_is_right(
-        self, lines_received: list[str]
-    ) -> list[dict[str, Any]]:
+    def _parse_last_line_that_is_right(self, lines_received: list[str]) -> list[Data]:
         """
-        Returns the dictionaries of the last line that can be parsed.
+        Returns the Data of the last line that can be parsed.
 
         Args:
             lines_received: The complete lines, in the order in which they arrived.
@@ -87,21 +88,6 @@ class SerialPortReader(LineReaderBase):
         for line_text in reversed(lines_received):
             try:
                 return self._line_parser.parse_line(line_text)
-            except LineFormatError:
-                continue
+            except LineFormatError as error:
+                log.info("%s: line skipped: %s", self.config.reader_type, error)
         return []
-
-
-def build_dictionary_of_port_error(error: Exception) -> dict[str, Any]:
-    """
-    Returns the dictionary of the DataError that tells that the port failed.
-
-    Args:
-        error: What happened when the port was opened or read.
-    """
-    return {
-        "dtype": "error",
-        "key": SERIAL_PORT_KEY,
-        "value": str(error),
-        "error_type": type(error).__name__,
-    }

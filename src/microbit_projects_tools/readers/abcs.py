@@ -1,9 +1,14 @@
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, ClassVar
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from microbit_projects_tools.models.data import Data, DataError, Dtype, data_adapter
+from microbit_projects_tools.models.data import (
+    Data,
+    DataInfo,
+    Dtype,
+    validate_data_dictionary_or_report_error,
+)
 
 
 class ReaderAbstractConfig(BaseModel):
@@ -11,22 +16,58 @@ class ReaderAbstractConfig(BaseModel):
     Base configuration class for every reader.
 
     A field whose value is a reader configuration (or a list of them) is built into a
-    reader by the builder and passed to the reader's constructor under the same name.
+    reader by the builder and passed to the reader's constructor under the same name,
+    unless its name is in fields_that_are_not_built.
     """
 
     model_config = ConfigDict(extra="forbid")
 
+    fields_that_are_not_built: ClassVar[frozenset[str]] = frozenset()
+    """Fields with reader configurations that are only information for the reader."""
+
     reader_type: str = "abstract"
 
 
-class DataReaderAbstractConfig(ReaderAbstractConfig):
+class SingleDataReaderAbstractConfig(ReaderAbstractConfig, DataInfo):
     """
-    Base configuration class for readers that produce a single Data.
+    Base configuration class for readers that produce a single Data: it says the key,
+    the dtype and the units of its Data.
     """
 
-    dtype: Dtype
-    key: str
-    unit: str | None = None
+    dtype: Dtype | None = Field(
+        None,
+        description="The type of the value; None to take it from the value itself.",
+    )
+
+
+class DictDataReaderAbstractConfig(ReaderAbstractConfig):
+    """
+    Base configuration class for readers that produce one Data per key of a dictionary.
+    """
+
+    fields_that_are_not_built: ClassVar[frozenset[str]] = frozenset({"data_configs"})
+
+    data_configs: list[SingleDataReaderAbstractConfig] | None = Field(
+        None,
+        min_length=1,
+        description="The key, the dtype and the units of each Data. The dictionary "
+        "must have exactly these keys. None to accept any key and take the dtype from "
+        "each value.",
+    )
+
+    @field_validator("data_configs")
+    @classmethod
+    def _refuse_repeated_keys(
+        cls, data_configs: list[SingleDataReaderAbstractConfig] | None
+    ) -> list[SingleDataReaderAbstractConfig] | None:
+        """
+        Refuses two configurations for the same key.
+        """
+        keys = [data_config.key for data_config in data_configs or []]
+        has_repeated_keys = len(set(keys)) < len(keys)
+        if has_repeated_keys:
+            raise ValueError("two data_configs have the same key")
+        return data_configs
 
 
 class ReaderAbstract[T](ABC):
@@ -64,34 +105,12 @@ class DataReaderAbstract(ReaderAbstract[Data]):
     """
 
 
-def build_data_dictionary(
-    config: DataReaderAbstractConfig, value: str | float
-) -> dict[str, Any]:
-    """
-    Builds the dictionary of a Data from the configuration of a reader that produces a
-    single value.
-
-    Args:
-        config: The configuration, which says the dtype, the key and the unit.
-        value: The value that was read.
-
-    Returns:
-        A dictionary that data_adapter.validate_python turns into Data.
-    """
-    return {
-        "dtype": config.dtype,
-        "key": config.key,
-        "unit": config.unit,
-        "value": value,
-    }
-
-
 class DataReaderBase(DataReaderAbstract):
     """
-    Base class for data readers: subclasses implement _get_data, which returns one
+    Base class for the data readers that do not read lines: subclasses implement _get_data, which returns one
     dictionary per Data, and get() instantiates them with data_adapter.validate_python.
 
-    A dictionary has the "key" and the "value", and may have the "unit". If it also has
+    A dictionary has the "key" and the "value", and may have the "units". If it also has
     a "dtype" that is the kind of Data; if not, the kind comes from the type of the
     value. A dictionary that is not valid Data becomes a DataError with its key, so the
     other data of the same read are not lost.
@@ -134,24 +153,3 @@ class DataReaderBase(DataReaderAbstract):
             validate_data_dictionary_or_report_error(data_dictionary)
             for data_dictionary in data_dictionaries
         ]
-
-
-def validate_data_dictionary_or_report_error(data_dictionary: dict[str, Any]) -> Data:
-    """
-    Turns a dictionary into Data with data_adapter.validate_python.
-
-    Args:
-        data_dictionary: The dictionary, see DataReaderBase.
-
-    Returns:
-        The Data, or a DataError with the key of the dictionary if it is not valid.
-    """
-    try:
-        return data_adapter.validate_python(data_dictionary)
-    except ValidationError as error:
-        first_problem = error.errors()[0]["msg"]
-        return DataError(
-            key=str(data_dictionary.get("key", "")),
-            value=first_problem,
-            error_type=type(error).__name__,
-        )

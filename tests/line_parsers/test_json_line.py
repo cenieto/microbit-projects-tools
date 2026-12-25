@@ -2,6 +2,14 @@ import pytest
 
 from microbit_projects_tools.line_errors import LineFormatError
 from microbit_projects_tools.line_parsers.json_line import JsonLineParser
+from microbit_projects_tools.models.data import (
+    Data,
+    DataError,
+    DataFloat,
+    DataInteger,
+    DataString,
+)
+from microbit_projects_tools.readers.abcs import SingleDataReaderAbstractConfig
 
 
 @pytest.fixture
@@ -9,17 +17,74 @@ def parser() -> JsonLineParser:
     return JsonLineParser()
 
 
-def test_parse_line_gives_one_dictionary_per_key_without_dtype(
+@pytest.fixture
+def parser_with_configurations() -> JsonLineParser:
+    """A parser that expects field2, a float in °C, and field4, of any type."""
+    return JsonLineParser(
+        [
+            SingleDataReaderAbstractConfig(key="field2", dtype="float", units="C"),
+            SingleDataReaderAbstractConfig(key="field4", units="%"),
+        ]
+    )
+
+
+def describe_data(data: list[Data]) -> list[tuple[type, str, object, str | None]]:
+    """Returns what matters of each Data; the id is different every time."""
+    return [(type(item), item.key, item.value, item.units) for item in data]
+
+
+def test_parse_line_without_configurations_gives_one_data_per_key(
     parser: JsonLineParser,
 ) -> None:
-    assert parser.parse_line('{"field2":21,"field5":3.9}') == [
-        {"key": "field2", "value": 21},
-        {"key": "field5", "value": 3.9},
+    data = parser.parse_line('{"field2":21,"field5":3.9,"note":"x"}')
+
+    assert describe_data(data) == [
+        (DataInteger, "field2", 21, None),
+        (DataFloat, "field5", 3.9, None),
+        (DataString, "note", "x", None),
     ]
 
 
+def test_parse_line_gives_a_data_error_only_for_the_value_that_is_not_valid(
+    parser: JsonLineParser,
+) -> None:
+    data = parser.parse_line('{"field2":null,"field5":3.9}')
+
+    assert [type(item) for item in data] == [DataError, DataFloat]
+
+
+def test_parse_line_uses_the_configuration_of_each_key(
+    parser_with_configurations: JsonLineParser,
+) -> None:
+    data = parser_with_configurations.parse_line('{"field4":50,"field2":21}')
+
+    assert describe_data(data) == [
+        (DataInteger, "field4", 50, "%"),
+        (DataFloat, "field2", 21.0, "C"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("line_text", "expected_message"),
+    [
+        pytest.param('{"field2":21}', r"missing \['field4'\]", id="missing key"),
+        pytest.param(
+            '{"field2":21,"field4":50,"field5":3.9}',
+            r"not expected \['field5'\]",
+            id="extra key",
+        ),
+        pytest.param("{}", r"missing \['field2', 'field4'\]", id="empty object"),
+    ],
+)
+def test_parse_line_refuses_an_object_with_other_keys_than_the_configurations(
+    parser_with_configurations: JsonLineParser, line_text: str, expected_message: str
+) -> None:
+    with pytest.raises(LineFormatError, match=expected_message):
+        parser_with_configurations.parse_line(line_text)
+
+
 def test_parse_line_accepts_spaces_around_the_object(parser: JsonLineParser) -> None:
-    assert parser.parse_line('  {"field2":21} ') == [{"key": "field2", "value": 21}]
+    assert len(parser.parse_line('  {"field2":21} ')) == 1
 
 
 @pytest.mark.parametrize(

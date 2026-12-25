@@ -12,13 +12,14 @@ from typing import Literal
 
 from microbit_projects_tools.line_chunkers.file_line import FileLineChunker
 from microbit_projects_tools.line_parsers.json_line import JsonLineParser
+from microbit_projects_tools.readers.abcs import DictDataReaderAbstractConfig
 from microbit_projects_tools.readers.line_reader import (
     LineFileReaderBase,
     LineFileReaderConfig,
 )
 
 
-class JsonFileReaderConfig(LineFileReaderConfig):
+class JsonFileReaderConfig(LineFileReaderConfig, DictDataReaderAbstractConfig):
     """
     Configuration class for the JsonFileReader.
     """
@@ -37,10 +38,10 @@ class JsonFileReader(LineFileReaderBase):
         Builds the reader from its chunker and its parser.
 
         Args:
-            config: The configuration, with the path of the file.
+            config: The configuration, with the data to expect and the path of the file.
         """
         super().__init__(
             config,
             line_chunker=FileLineChunker(config.file_path),
-            line_parser=JsonLineParser(),
+            line_parser=JsonLineParser(config.data_configs),
         )

@@ -20,13 +20,13 @@ class UpperTransformer(TransformerBase):
     async def _transform(self, item: Data) -> Data:
         if not isinstance(item, DataString):
             raise TypeError(f"cannot upper-case {item.dtype}")
-        return DataString(key=item.key, value=item.value.upper(), unit=item.unit)
+        return DataString(key=item.key, value=item.value.upper(), units=item.units)
 
 
 def cycle() -> list[Data]:
     return [
         DataString(key="letter", value="a"),
-        DataFloat(key="temperature", value=21.5, unit="C"),
+        DataFloat(key="temperature", value=21.5, units="C"),
         DataError.from_exception("letter", EOFError("empty")),
         DataString(key="letter", value="b"),
     ]

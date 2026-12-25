@@ -17,18 +17,17 @@ instructions of microbit-projects.
 """
 
 import contextlib
-import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Literal, cast
 
 import httpx
 
 from microbit_projects_tools.builder import build_reader
 from microbit_projects_tools.line_errors import LineFormatError, LogModifiedError
 from microbit_projects_tools.messages import describe_file_error
-from microbit_projects_tools.models.data import Data
+from microbit_projects_tools.models.data import Data, DataFloat, DataInteger
 from microbit_projects_tools.pipeline import DataPipeline, DataPipelineConfig
 from microbit_projects_tools.readers.abcs import ReaderAbstract
 from microbit_projects_tools.readers.json_file import JsonFileReaderConfig
@@ -475,13 +474,12 @@ def verify_values_of_line(
         verification: Where the problems are added.
         keys_already_told: The wrong keys that already have a problem; it is added to.
     """
-    for data_dictionary in parsed_line.data_dictionaries:
+    for data in parsed_line.data:
         if verification.is_list_of_problems_full:
             return
         verify_key_and_value_of_line(
             parsed_line.line_number,
-            data_dictionary["key"],
-            data_dictionary["value"],
+            data,
             verification,
             keys_already_told,
         )
@@ -489,8 +487,7 @@ def verify_values_of_line(
 
 def verify_key_and_value_of_line(
     line_number: int,
-    key: str,
-    value: Any,
+    data: Data,
     verification: FileVerification,
     keys_already_told: set[str],
 ) -> None:
@@ -500,36 +497,22 @@ def verify_key_and_value_of_line(
 
     Args:
         line_number: The number of the line that holds the key, starting at 1.
-        key: The key of the JSON object.
-        value: The value of the key.
+        data: A key of the JSON object with its value.
         verification: Where the problems are added.
         keys_already_told: The wrong keys that already have a problem; it is added to.
     """
-    is_field = is_field_key(key)
-    is_key_already_told = key in keys_already_told
+    is_field = is_field_key(data.key)
+    is_key_already_told = data.key in keys_already_told
     if not is_field:
         if not is_key_already_told:
-            keys_already_told.add(key)
+            keys_already_told.add(data.key)
             verification.problems.append(
-                f"La clave {key!r} no es un campo de ThingSpeak: tiene que "
+                f"La clave {data.key!r} no es un campo de ThingSpeak: tiene que "
                 "ser field1, field2... hasta field8."
             )
         return
-    is_number = is_finite_number(value)
+    is_number = isinstance(data, DataFloat | DataInteger)
     if not is_number:
         verification.problems.append(
-            f"En la línea {line_number}, el valor de {key} no es un número."
+            f"En la línea {line_number}, el valor de {data.key} no es un número."
         )
-
-
-def is_finite_number(value: Any) -> bool:
-    """
-    Tells whether a value of a line is a number that ThingSpeak can store: an int
-    or a float that is not NaN or infinite. A bool is not a number here.
-    """
-    is_bool = isinstance(value, bool)
-    is_int_or_float = isinstance(value, int | float)
-    is_number = is_int_or_float and not is_bool
-    if is_number:
-        return math.isfinite(value)
-    return False

@@ -12,7 +12,7 @@ from microbit_projects_tools.builder import (
     build_transformer,
 )
 from microbit_projects_tools.pipeline import DataPipeline
-from microbit_projects_tools.readers.abcs import DataReaderAbstractConfig
+from microbit_projects_tools.readers.abcs import SingleDataReaderAbstractConfig
 from microbit_projects_tools.readers.json_file import (
     JsonFileReader,
     JsonFileReaderConfig,
@@ -60,7 +60,7 @@ def test_builds_text_file_reader() -> None:
 
 
 def test_unregistered_config_raises() -> None:
-    class UnknownConfig(DataReaderAbstractConfig):
+    class UnknownConfig(SingleDataReaderAbstractConfig):
         pass
 
     with pytest.raises(ValueError, match="Nothing registered for UnknownConfig"):
@@ -100,7 +100,7 @@ def test_builds_nested_sequence_downstream_first(tmp_path: Path) -> None:
 
 
 def test_unregistered_nested_config_raises() -> None:
-    class UnknownConfig(DataReaderAbstractConfig):
+    class UnknownConfig(SingleDataReaderAbstractConfig):
         pass
 
     config = SequenceReaderConfig.model_construct(
@@ -120,7 +120,7 @@ def test_build_from_settings_reads_all(
     settings_path.write_text(
         f"""
 readers:
-  - {{reader_type: text_file, key: t, dtype: float, unit: C, file_path: {tmp_path / "t.txt"}}}
+  - {{reader_type: text_file, key: t, dtype: float, units: C, file_path: {tmp_path / "t.txt"}}}
   - reader_type: sequence
     readers:
       - {{reader_type: text_file, key: p, dtype: float, file_path: {tmp_path / "p.txt"}}}
@@ -220,3 +220,20 @@ def test_build_reader_builds_a_json_log_reader(tmp_path: Path) -> None:
     reader = build_reader(JsonLogReaderConfig(file_path=path))
 
     assert isinstance(reader, JsonLogReader)
+
+
+def test_build_reader_gives_the_data_configs_to_the_parser_without_building_them(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "datos.txt"
+    path.write_text('{"field2":21}\n')
+    config = JsonFileReaderConfig.model_validate(
+        {
+            "file_path": path,
+            "data_configs": [{"key": "field2", "dtype": "float", "units": "C"}],
+        }
+    )
+
+    (data,) = asyncio.run(build_reader(config).get())
+
+    assert (data.dtype, data.value, data.units) == ("float", 21.0, "C")

@@ -9,7 +9,7 @@ from microbit_projects_tools.senders.screen import ScreenSender, ScreenSenderCon
 def test_prints_one_line_per_data(capsys: pytest.CaptureFixture[str]) -> None:
     sender = ScreenSender(ScreenSenderConfig())
     data: list[Data] = [
-        DataFloat(key="temperature", value=21.5, unit="C"),
+        DataFloat(key="temperature", value=21.5, units="C"),
         DataString(key="letter", value="a"),
         DataError.from_exception("pressure", EOFError("p.txt is empty")),
     ]

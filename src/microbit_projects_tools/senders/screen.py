@@ -52,5 +52,5 @@ def format_data(data: Data) -> str:
     if is_error:
         data = cast(DataError, data)
         return f"{data.key}: ERROR {data.error_type}: {data.value}"
-    unit_text = f" {data.unit}" if data.unit else ""
-    return f"{data.key}: {data.value!r}{unit_text}"
+    units_text = f" {data.units}" if data.units else ""
+    return f"{data.key}: {data.value!r}{units_text}"
