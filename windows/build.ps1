@@ -2,7 +2,7 @@
 #
 #   estacion-thingspeak-cli.exe  the command line of cli.py (with a console)
 #   estacion-thingspeak.exe      the window of gui.py (no console), which carries the
-#                                command line inside: the tabs "Fichero", "Log" and "USB" run it
+#                                command line inside: the tabs "Fichero" and "USB" run it
 #
 # Run it on Windows, from the root of the repository, with Python 3.12 or newer
 # (with tkinter, which the python.org installer includes):
