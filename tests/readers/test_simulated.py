@@ -172,9 +172,16 @@ def test_invalid_config_rejected(overrides: dict[str, object]) -> None:
         SimulatedTemperatureReaderConfig.model_validate(overrides)
 
 
-def test_changing_the_key_keeps_the_default_units() -> None:
+def test_data_config_replaces_the_whole_default() -> None:
     config = SimulatedTemperatureReaderConfig.model_validate(
         {"data_config": {"key": "field2"}}
     )
 
-    assert (config.data_config.key, config.data_config.units) == ("field2", "C")
+    assert (config.data_config.key, config.data_config.units) == ("field2", None)
+
+
+def test_data_config_refuses_a_dtype_that_is_not_float() -> None:
+    with pytest.raises(ValidationError):
+        SimulatedTemperatureReaderConfig.model_validate(
+            {"data_config": {"key": "field2", "dtype": "integer"}}
+        )

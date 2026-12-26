@@ -59,33 +59,6 @@ class SimulatedDataInfo(DataInfo):
     dtype: Literal["float"] = "float"
 
 
-class SimulatedTemperatureDataInfo(SimulatedDataInfo):
-    """
-    The default DataInfo of the simulated temperature.
-    """
-
-    key: str = "temperature"
-    units: str | None = "C"
-
-
-class SimulatedPressureDataInfo(SimulatedDataInfo):
-    """
-    The default DataInfo of the simulated pressure.
-    """
-
-    key: str = "pressure"
-    units: str | None = "hPa"
-
-
-class SimulatedHumidityDataInfo(SimulatedDataInfo):
-    """
-    The default DataInfo of the simulated humidity.
-    """
-
-    key: str = "humidity_relative"
-    units: str | None = "%"
-
-
 class SimulatedReaderConfig(ReaderAbstractConfig):
     """
     Base configuration of the simulated readers; subclasses set realistic defaults.
@@ -129,9 +102,7 @@ class SimulatedTemperatureReaderConfig(SimulatedReaderConfig):
     """
 
     reader_type: Literal["simulated_temperature"] = "simulated_temperature"
-    data_config: SimulatedTemperatureDataInfo = Field(
-        default_factory=SimulatedTemperatureDataInfo
-    )
+    data_config: SimulatedDataInfo = SimulatedDataInfo(key="temperature", units="C")
     mean: float = 18.0
     daily_amplitude: Amplitude = 6.0
     peak_hour: Hour = 15.0
@@ -148,9 +119,7 @@ class SimulatedPressureReaderConfig(SimulatedReaderConfig):
     """
 
     reader_type: Literal["simulated_pressure"] = "simulated_pressure"
-    data_config: SimulatedPressureDataInfo = Field(
-        default_factory=SimulatedPressureDataInfo
-    )
+    data_config: SimulatedDataInfo = SimulatedDataInfo(key="pressure", units="hPa")
     mean: float = 1013.25
     daily_amplitude: Amplitude = 0.8
     peak_hour: Hour = 10.0
@@ -167,8 +136,8 @@ class SimulatedHumidityReaderConfig(SimulatedReaderConfig):
     """
 
     reader_type: Literal["simulated_humidity"] = "simulated_humidity"
-    data_config: SimulatedHumidityDataInfo = Field(
-        default_factory=SimulatedHumidityDataInfo
+    data_config: SimulatedDataInfo = SimulatedDataInfo(
+        key="humidity_relative", units="%"
     )
     mean: float = 65.0
     daily_amplitude: Amplitude = 15.0
