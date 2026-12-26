@@ -19,8 +19,7 @@ from microbit_projects_tools.line_chunkers.serial_line import SerialLineChunker
 from microbit_projects_tools.line_errors import LineFormatError
 from microbit_projects_tools.line_parsers.json_line import JsonLineParser
 from microbit_projects_tools.models.data import Data, DataError
-from microbit_projects_tools.readers.abcs import ReaderAbstractConfig
-from microbit_projects_tools.readers.line_readers.abcs import LineReaderBase
+from microbit_projects_tools.readers.abcs import ReaderAbstract, ReaderAbstractConfig
 from microbit_projects_tools.readers.line_readers.data_configs import (
     DATA_CONFIGS_DESCRIPTION,
     DataInfoList,
@@ -48,12 +47,13 @@ class SerialPortReaderConfig(ReaderAbstractConfig):
     )
 
 
-class SerialPortReader(LineReaderBase):
+class SerialPortReader(ReaderAbstract):
     """
     Reader that returns the values of the last line received at a serial port.
 
-    Unlike the readers of files, it skips the lines that are wrong: the first one after
-    opening the port usually arrives cut.
+    It has a line chunker and a line parser, like the readers of files, but it is not a
+    LineReaderBase: it does not return every line, only the last one, and it skips the
+    lines that are wrong, because the first one after opening the port usually arrives cut.
     """
 
     def __init__(self, config: SerialPortReaderConfig) -> None:
@@ -64,11 +64,15 @@ class SerialPortReader(LineReaderBase):
         Args:
             config: The configuration, with the name and the speed of the port.
         """
-        super().__init__(
-            config,
-            line_chunker=SerialLineChunker(config.port, config.baud_rate),
-            line_parser=JsonLineParser(config.data_configs),
-        )
+        super().__init__(config)
+        self._line_chunker = SerialLineChunker(config.port, config.baud_rate)
+        self._line_parser = JsonLineParser(config.data_configs)
+
+    def close(self) -> None:
+        """
+        Closes the port; the next get() opens it again.
+        """
+        self._line_chunker.close()
 
     async def get(self) -> list[Data]:
         """
