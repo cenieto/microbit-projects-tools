@@ -4,11 +4,10 @@ from typing import Annotated, Literal, cast
 
 from pydantic import Field
 
-from microbit_projects_tools.models.data import Data, DataError
+from microbit_projects_tools.models.data import Data, DataError, DataInfo
 from microbit_projects_tools.readers.abcs import (
     ReaderAbstract,
     ReaderAbstractConfig,
-    SingleDataReaderAbstractConfig,
 )
 from microbit_projects_tools.readers.json_file import JsonFileReaderConfig
 from microbit_projects_tools.readers.json_log import JsonLogReaderConfig
@@ -120,7 +119,8 @@ def reader_key(reader: ReaderAbstract) -> str:
     Args:
         reader: The reader that failed.
     """
-    produces_a_single_data = isinstance(reader.config, SingleDataReaderAbstractConfig)
+    data_config = getattr(reader.config, "data_config", None)
+    produces_a_single_data = isinstance(data_config, DataInfo)
     if produces_a_single_data:
-        return cast(SingleDataReaderAbstractConfig, reader.config).data_config.key
+        return cast(DataInfo, data_config).key
     return reader.config.reader_type

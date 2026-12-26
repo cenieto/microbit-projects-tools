@@ -5,21 +5,29 @@ still be adding lines. The lines are like those of json_file.py.
 
 from typing import Literal
 
+from pydantic import Field
+
 from microbit_projects_tools.line_chunkers.log_line import LogLineChunker
 from microbit_projects_tools.line_parsers.json_line import JsonLineParser
-from microbit_projects_tools.readers.abcs import DictDataReaderAbstractConfig
+from microbit_projects_tools.readers.abcs import (
+    DATA_CONFIGS_DESCRIPTION,
+    DataInfoList,
+)
 from microbit_projects_tools.readers.line_reader import (
     LineFileReaderBase,
     LineFileReaderConfig,
 )
 
 
-class JsonLogReaderConfig(LineFileReaderConfig, DictDataReaderAbstractConfig):
+class JsonLogReaderConfig(LineFileReaderConfig):
     """
     Configuration class for the JsonLogReader.
     """
 
     reader_type: Literal["json_log"] = "json_log"
+    data_configs: DataInfoList | None = Field(
+        None, description=DATA_CONFIGS_DESCRIPTION
+    )
 
 
 class JsonLogReader(LineFileReaderBase):

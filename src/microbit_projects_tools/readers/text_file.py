@@ -9,7 +9,6 @@ from pydantic import Field
 from microbit_projects_tools.line_chunkers.file_line import FileLineChunker
 from microbit_projects_tools.line_parsers.single_value import SingleValueLineParser
 from microbit_projects_tools.models.data import DataInfo, Dtype
-from microbit_projects_tools.readers.abcs import SingleDataReaderAbstractConfig
 from microbit_projects_tools.readers.line_reader import (
     LineFileReaderBase,
     LineFileReaderConfig,
@@ -25,13 +24,15 @@ class TextFileDataInfo(DataInfo):
     dtype: Dtype = Field(..., description="The type of the values of the file.")
 
 
-class TextFileReaderConfig(LineFileReaderConfig, SingleDataReaderAbstractConfig):
+class TextFileReaderConfig(LineFileReaderConfig):
     """
     Configuration class for the TextFileReader.
     """
 
     reader_type: Literal["text_file"] = "text_file"
-    data_config: TextFileDataInfo
+    data_config: TextFileDataInfo = Field(
+        ..., description="The key, the dtype and the units of the Data."
+    )
 
 
 class TextFileReader(LineFileReaderBase):

@@ -18,7 +18,11 @@ from microbit_projects_tools.line_chunkers.serial_line import SerialLineChunker
 from microbit_projects_tools.line_errors import LineFormatError
 from microbit_projects_tools.line_parsers.json_line import JsonLineParser
 from microbit_projects_tools.models.data import Data, DataError
-from microbit_projects_tools.readers.abcs import DictDataReaderAbstractConfig
+from microbit_projects_tools.readers.abcs import (
+    DATA_CONFIGS_DESCRIPTION,
+    DataInfoList,
+    ReaderAbstractConfig,
+)
 from microbit_projects_tools.readers.line_reader import LineReaderBase
 
 log = logging.getLogger(__name__)
@@ -30,7 +34,7 @@ MICROBIT_BAUD_RATE = 115200
 """The speed of the USB serial port of the micro:bit."""
 
 
-class SerialPortReaderConfig(DictDataReaderAbstractConfig):
+class SerialPortReaderConfig(ReaderAbstractConfig):
     """
     Configuration class for the SerialPortReader.
     """
@@ -38,6 +42,9 @@ class SerialPortReaderConfig(DictDataReaderAbstractConfig):
     reader_type: Literal["serial_port"] = "serial_port"
     port: str = Field(..., min_length=1, description="Name of the port, e.g. COM3.")
     baud_rate: int = Field(MICROBIT_BAUD_RATE, gt=0, description="Speed of the port.")
+    data_configs: DataInfoList | None = Field(
+        None, description=DATA_CONFIGS_DESCRIPTION
+    )
 
 
 class SerialPortReader(LineReaderBase):

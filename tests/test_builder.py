@@ -11,9 +11,8 @@ from microbit_projects_tools.builder import (
     build_senders,
     build_transformer,
 )
-from microbit_projects_tools.models.data import DataInfo
 from microbit_projects_tools.pipeline import DataPipeline
-from microbit_projects_tools.readers.abcs import SingleDataReaderAbstractConfig
+from microbit_projects_tools.readers.abcs import ReaderAbstractConfig
 from microbit_projects_tools.readers.json_file import (
     JsonFileReader,
     JsonFileReaderConfig,
@@ -65,11 +64,11 @@ def test_builds_text_file_reader() -> None:
 
 
 def test_unregistered_config_raises() -> None:
-    class UnknownConfig(SingleDataReaderAbstractConfig):
+    class UnknownConfig(ReaderAbstractConfig):
         pass
 
     with pytest.raises(ValueError, match="Nothing registered for UnknownConfig"):
-        build_reader(UnknownConfig(data_config=DataInfo(key="t")))
+        build_reader(UnknownConfig())
 
 
 def text_file(key: str, path: Path) -> dict[str, object]:
@@ -104,11 +103,11 @@ def test_builds_nested_sequence_downstream_first(tmp_path: Path) -> None:
 
 
 def test_unregistered_nested_config_raises() -> None:
-    class UnknownConfig(SingleDataReaderAbstractConfig):
+    class UnknownConfig(ReaderAbstractConfig):
         pass
 
     config = SequenceReaderConfig.model_construct(
-        readers=[UnknownConfig(data_config=DataInfo(key="t"))]  # type: ignore[list-item]
+        readers=[UnknownConfig()]  # type: ignore[list-item]
     )
 
     with pytest.raises(ValueError, match="Nothing registered for UnknownConfig"):

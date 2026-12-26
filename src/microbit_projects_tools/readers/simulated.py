@@ -28,7 +28,7 @@ from microbit_projects_tools.models.data import (
 )
 from microbit_projects_tools.readers.abcs import (
     ReaderAbstract,
-    SingleDataReaderAbstractConfig,
+    ReaderAbstractConfig,
 )
 
 # The rules live in the types so that subclasses, which redefine the fields to change
@@ -86,12 +86,14 @@ class SimulatedHumidityDataInfo(SimulatedDataInfo):
     units: str | None = "%"
 
 
-class SimulatedReaderConfig(SingleDataReaderAbstractConfig):
+class SimulatedReaderConfig(ReaderAbstractConfig):
     """
     Base configuration of the simulated readers; subclasses set realistic defaults.
     """
 
-    data_config: SimulatedDataInfo
+    data_config: SimulatedDataInfo = Field(
+        ..., description="The key, the dtype and the units of the Data."
+    )
     mean: float = Field(..., description="Average value over a day.")
     daily_amplitude: Amplitude
     peak_hour: Hour

@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from microbit_projects_tools.models.data import Data, DataInfo
 
@@ -18,45 +19,37 @@ class ReaderAbstractConfig(BaseModel):
     reader_type: str = "abstract"
 
 
-class SingleDataReaderAbstractConfig(ReaderAbstractConfig):
+def refuse_repeated_keys(data_configs: list[DataInfo]) -> list[DataInfo]:
     """
-    Base configuration class for readers that produce a single Data.
+    Checks that every DataInfo of a list has a different key.
 
-    A subclass can narrow data_config to a subclass of DataInfo, to give default values
-    or to accept only some dtypes.
+    Args:
+        data_configs: The list to check.
+
+    Returns:
+        The same list.
+
+    Raises:
+        ValueError: If two of them have the same key.
     """
+    keys = [data_config.key for data_config in data_configs]
+    has_repeated_keys = len(set(keys)) < len(keys)
+    if has_repeated_keys:
+        raise ValueError("two data_configs have the same key")
+    return data_configs
 
-    data_config: DataInfo = Field(
-        ..., description="The key, the dtype and the units of the Data."
-    )
 
+DataInfoList = Annotated[
+    list[DataInfo],
+    Field(min_length=1),
+    AfterValidator(refuse_repeated_keys),
+]
+"""The type of data_configs in the readers that give one Data per key of a dictionary."""
 
-class DictDataReaderAbstractConfig(ReaderAbstractConfig):
-    """
-    Base configuration class for readers that produce one Data per key of a dictionary.
-    """
-
-    data_configs: list[DataInfo] | None = Field(
-        None,
-        min_length=1,
-        description="The key, the dtype and the units of each Data. The dictionary "
-        "must have exactly these keys. None to accept any key and take the dtype from "
-        "each value.",
-    )
-
-    @field_validator("data_configs")
-    @classmethod
-    def _refuse_repeated_keys(
-        cls, data_configs: list[DataInfo] | None
-    ) -> list[DataInfo] | None:
-        """
-        Refuses two configurations for the same key.
-        """
-        keys = [data_config.key for data_config in data_configs or []]
-        has_repeated_keys = len(set(keys)) < len(keys)
-        if has_repeated_keys:
-            raise ValueError("two data_configs have the same key")
-        return data_configs
+DATA_CONFIGS_DESCRIPTION = (
+    "The key, the dtype and the units of each Data. The dictionary must have exactly "
+    "these keys. None to accept any key and take the dtype from each value."
+)
 
 
 class ReaderAbstract(ABC):

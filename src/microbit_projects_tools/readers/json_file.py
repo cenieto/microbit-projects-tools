@@ -10,21 +10,29 @@ For a file that another program is still writing, see json_log.py.
 
 from typing import Literal
 
+from pydantic import Field
+
 from microbit_projects_tools.line_chunkers.file_line import FileLineChunker
 from microbit_projects_tools.line_parsers.json_line import JsonLineParser
-from microbit_projects_tools.readers.abcs import DictDataReaderAbstractConfig
+from microbit_projects_tools.readers.abcs import (
+    DATA_CONFIGS_DESCRIPTION,
+    DataInfoList,
+)
 from microbit_projects_tools.readers.line_reader import (
     LineFileReaderBase,
     LineFileReaderConfig,
 )
 
 
-class JsonFileReaderConfig(LineFileReaderConfig, DictDataReaderAbstractConfig):
+class JsonFileReaderConfig(LineFileReaderConfig):
     """
     Configuration class for the JsonFileReader.
     """
 
     reader_type: Literal["json_file"] = "json_file"
+    data_configs: DataInfoList | None = Field(
+        None, description=DATA_CONFIGS_DESCRIPTION
+    )
 
 
 class JsonFileReader(LineFileReaderBase):

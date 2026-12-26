@@ -10,7 +10,7 @@ from microbit_projects_tools.models.data import (
 )
 from microbit_projects_tools.readers.abcs import (
     ReaderAbstract,
-    SingleDataReaderAbstractConfig,
+    ReaderAbstractConfig,
 )
 
 
@@ -23,13 +23,16 @@ class TimestampDataInfo(DataInfo):
     dtype: Literal["string"] = "string"
 
 
-class TimestampReaderConfig(SingleDataReaderAbstractConfig):
+class TimestampReaderConfig(ReaderAbstractConfig):
     """
     Configuration class for the TimestampReader.
     """
 
     reader_type: Literal["timestamp"] = "timestamp"
-    data_config: TimestampDataInfo = Field(default_factory=TimestampDataInfo)
+    data_config: TimestampDataInfo = Field(
+        default_factory=TimestampDataInfo,
+        description="The key, the dtype and the units of the Data.",
+    )
 
 
 class TimestampReader(ReaderAbstract):

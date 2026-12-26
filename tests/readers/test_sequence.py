@@ -4,16 +4,19 @@ from pathlib import Path
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from microbit_projects_tools.models.data import Data, DataError, DataFloat, DataInfo
+from microbit_projects_tools.models.data import Data, DataError, DataFloat
 from microbit_projects_tools.readers.abcs import (
     ReaderAbstract,
     ReaderAbstractConfig,
-    SingleDataReaderAbstractConfig,
 )
 from microbit_projects_tools.readers.sequence import (
     ReaderConfig,
     SequenceReader,
     SequenceReaderConfig,
+)
+from microbit_projects_tools.readers.timestamp import (
+    TimestampDataInfo,
+    TimestampReaderConfig,
 )
 
 
@@ -35,7 +38,7 @@ class FakeReader(ReaderAbstract):
 
 class FailingReader(ReaderAbstract):
     def __init__(self, key: str, error: BaseException) -> None:
-        super().__init__(SingleDataReaderAbstractConfig(data_config=DataInfo(key=key)))
+        super().__init__(TimestampReaderConfig(data_config=TimestampDataInfo(key=key)))
         self.error = error
 
     async def get(self) -> list[Data]:
