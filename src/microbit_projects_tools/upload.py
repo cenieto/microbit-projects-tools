@@ -55,7 +55,8 @@ DataFileKind = Literal["json_file", "json_log"]
 """How a data file is read; both have one JSON object per line. "json_file" is a file
 that is already finished: other programs cannot change it meanwhile, and the upload ends
 with it. "json_log" is a file that another program may still be writing: the upload waits
-for new lines. The tab of the window and the order of the command line decide it."""
+for new lines. The order of the command line decides it; the window only sends finished
+files."""
 
 COMMAND_NAME_OF_FILE_KIND: dict[DataFileKind, str] = {
     "json_file": "fichero",
