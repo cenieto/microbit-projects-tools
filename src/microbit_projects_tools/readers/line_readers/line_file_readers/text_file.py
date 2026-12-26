@@ -9,7 +9,7 @@ from pydantic import Field
 from microbit_projects_tools.line_chunkers.file_line import FileLineChunker
 from microbit_projects_tools.line_parsers.single_value import SingleValueLineParser
 from microbit_projects_tools.models.data import DataInfo, Dtype
-from microbit_projects_tools.readers.line_reader import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.abcs import (
     LineFileReaderBase,
     LineFileReaderConfig,
 )

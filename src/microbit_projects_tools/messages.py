@@ -17,7 +17,7 @@ from microbit_projects_tools.line_errors import (
     UnfinishedLastLineError,
 )
 from microbit_projects_tools.models.data import Data, DataError
-from microbit_projects_tools.readers.serial_port import SERIAL_PORT_KEY
+from microbit_projects_tools.readers.line_readers.serial_port import SERIAL_PORT_KEY
 from microbit_projects_tools.senders.thingspeak import SendReport, ThingSpeakError
 from microbit_projects_tools.traffic import (
     BYTES_PER_KILOBYTE,

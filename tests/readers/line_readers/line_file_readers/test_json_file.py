@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from microbit_projects_tools.line_errors import LineFormatError
 from microbit_projects_tools.models.data import DataFloat, DataInteger
-from microbit_projects_tools.readers.json_file import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.json_file import (
     JsonFileReader,
     JsonFileReaderConfig,
 )

@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from microbit_projects_tools.builder import build_reader
 from microbit_projects_tools.pipeline import DataPipelineConfig
-from microbit_projects_tools.readers.text_file import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.text_file import (
     TextFileDataInfo,
     TextFileReader,
     TextFileReaderConfig,

@@ -6,8 +6,12 @@ import httpx
 import pytest
 
 from microbit_projects_tools.models.data import Data, DataFloat
-from microbit_projects_tools.readers.json_file import JsonFileReader
-from microbit_projects_tools.readers.json_log import JsonLogReader
+from microbit_projects_tools.readers.line_readers.line_file_readers.json_file import (
+    JsonFileReader,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.json_log import (
+    JsonLogReader,
+)
 from microbit_projects_tools.senders.thingspeak import SendReport
 from microbit_projects_tools.upload import (
     DataFileKind,

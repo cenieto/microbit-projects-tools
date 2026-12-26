@@ -9,15 +9,23 @@ from microbit_projects_tools.readers.abcs import (
     ReaderAbstract,
     ReaderAbstractConfig,
 )
-from microbit_projects_tools.readers.json_file import JsonFileReaderConfig
-from microbit_projects_tools.readers.json_log import JsonLogReaderConfig
-from microbit_projects_tools.readers.serial_port import SerialPortReaderConfig
+from microbit_projects_tools.readers.line_readers.line_file_readers.json_file import (
+    JsonFileReaderConfig,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.json_log import (
+    JsonLogReaderConfig,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.text_file import (
+    TextFileReaderConfig,
+)
+from microbit_projects_tools.readers.line_readers.serial_port import (
+    SerialPortReaderConfig,
+)
 from microbit_projects_tools.readers.simulated import (
     SimulatedHumidityReaderConfig,
     SimulatedPressureReaderConfig,
     SimulatedTemperatureReaderConfig,
 )
-from microbit_projects_tools.readers.text_file import TextFileReaderConfig
 from microbit_projects_tools.readers.timestamp import TimestampReaderConfig
 
 
