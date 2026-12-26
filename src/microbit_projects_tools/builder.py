@@ -2,31 +2,31 @@ from typing import Any
 
 from microbit_projects_tools.pipeline import DataPipeline
 from microbit_projects_tools.readers.abcs import ReaderAbstract, ReaderAbstractConfig
-from microbit_projects_tools.readers.json_file import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.json_file import (
     JsonFileReader,
     JsonFileReaderConfig,
 )
-from microbit_projects_tools.readers.json_log import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.json_log import (
     JsonLogReader,
     JsonLogReaderConfig,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.text_file import (
+    TextFileReader,
+    TextFileReaderConfig,
+)
+from microbit_projects_tools.readers.line_readers.serial_port import (
+    SerialPortReader,
+    SerialPortReaderConfig,
 )
 from microbit_projects_tools.readers.sequence import (
     SequenceReader,
     SequenceReaderConfig,
-)
-from microbit_projects_tools.readers.serial_port import (
-    SerialPortReader,
-    SerialPortReaderConfig,
 )
 from microbit_projects_tools.readers.simulated import (
     SimulatedHumidityReaderConfig,
     SimulatedPressureReaderConfig,
     SimulatedReader,
     SimulatedTemperatureReaderConfig,
-)
-from microbit_projects_tools.readers.text_file import (
-    TextFileReader,
-    TextFileReaderConfig,
 )
 from microbit_projects_tools.readers.timestamp import (
     TimestampReader,

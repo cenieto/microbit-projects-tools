@@ -4,10 +4,17 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from microbit_projects_tools.models.data import DataInfo
-from microbit_projects_tools.readers.abcs import DataInfoList, ReaderAbstractConfig
-from microbit_projects_tools.readers.json_file import JsonFileReaderConfig
-from microbit_projects_tools.readers.json_log import JsonLogReaderConfig
-from microbit_projects_tools.readers.serial_port import SerialPortReaderConfig
+from microbit_projects_tools.readers.abcs import ReaderAbstractConfig
+from microbit_projects_tools.readers.line_readers.data_configs import DataInfoList
+from microbit_projects_tools.readers.line_readers.line_file_readers.json_file import (
+    JsonFileReaderConfig,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.json_log import (
+    JsonLogReaderConfig,
+)
+from microbit_projects_tools.readers.line_readers.serial_port import (
+    SerialPortReaderConfig,
+)
 
 
 @pytest.fixture

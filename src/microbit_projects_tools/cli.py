@@ -43,8 +43,10 @@ from microbit_projects_tools.ports import (
     find_microbit_ports,
     list_serial_ports,
 )
-from microbit_projects_tools.readers.line_reader import LineFileReaderBase
-from microbit_projects_tools.readers.serial_port import MICROBIT_BAUD_RATE
+from microbit_projects_tools.readers.line_readers.line_file_readers.abcs import (
+    LineFileReaderBase,
+)
+from microbit_projects_tools.readers.line_readers.serial_port import MICROBIT_BAUD_RATE
 from microbit_projects_tools.senders.thingspeak import SendReport
 from microbit_projects_tools.traffic import BYTES_PER_MEGABYTE, TrafficMeter
 from microbit_projects_tools.upload import (

@@ -13,13 +13,18 @@ from microbit_projects_tools.builder import (
 )
 from microbit_projects_tools.pipeline import DataPipeline
 from microbit_projects_tools.readers.abcs import ReaderAbstractConfig
-from microbit_projects_tools.readers.json_file import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.json_file import (
     JsonFileReader,
     JsonFileReaderConfig,
 )
-from microbit_projects_tools.readers.json_log import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.json_log import (
     JsonLogReader,
     JsonLogReaderConfig,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.text_file import (
+    TextFileDataInfo,
+    TextFileReader,
+    TextFileReaderConfig,
 )
 from microbit_projects_tools.readers.sequence import (
     SequenceReader,
@@ -28,11 +33,6 @@ from microbit_projects_tools.readers.sequence import (
 from microbit_projects_tools.readers.simulated import (
     SimulatedHumidityReaderConfig,
     SimulatedReader,
-)
-from microbit_projects_tools.readers.text_file import (
-    TextFileDataInfo,
-    TextFileReader,
-    TextFileReaderConfig,
 )
 from microbit_projects_tools.readers.timestamp import (
     TimestampReader,

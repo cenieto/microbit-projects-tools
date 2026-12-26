@@ -6,7 +6,7 @@ import pytest
 import serial
 
 from microbit_projects_tools.models.data import DataError
-from microbit_projects_tools.readers.serial_port import (
+from microbit_projects_tools.readers.line_readers.serial_port import (
     SERIAL_PORT_KEY,
     SerialPortReader,
     SerialPortReaderConfig,

@@ -30,10 +30,19 @@ from microbit_projects_tools.messages import describe_file_error
 from microbit_projects_tools.models.data import Data, DataFloat, DataInteger
 from microbit_projects_tools.pipeline import DataPipeline, DataPipelineConfig
 from microbit_projects_tools.readers.abcs import ReaderAbstract
-from microbit_projects_tools.readers.json_file import JsonFileReaderConfig
-from microbit_projects_tools.readers.json_log import JsonLogReaderConfig
-from microbit_projects_tools.readers.line_reader import LineFileReaderBase, ParsedLine
-from microbit_projects_tools.readers.serial_port import SerialPortReaderConfig
+from microbit_projects_tools.readers.line_readers.abcs import ParsedLine
+from microbit_projects_tools.readers.line_readers.line_file_readers.abcs import (
+    LineFileReaderBase,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.json_file import (
+    JsonFileReaderConfig,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.json_log import (
+    JsonLogReaderConfig,
+)
+from microbit_projects_tools.readers.line_readers.serial_port import (
+    SerialPortReaderConfig,
+)
 from microbit_projects_tools.senders.abcs import SenderAbstract, SenderAbstractConfig
 from microbit_projects_tools.senders.thingspeak import (
     SendReport,

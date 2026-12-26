@@ -9,9 +9,13 @@ import serial
 from microbit_projects_tools import cli
 from microbit_projects_tools.models.data import Data, DataError
 from microbit_projects_tools.ports import SerialPortInfo
-from microbit_projects_tools.readers.json_file import JsonFileReader
-from microbit_projects_tools.readers.json_log import JsonLogReader
-from microbit_projects_tools.readers.serial_port import SERIAL_PORT_KEY
+from microbit_projects_tools.readers.line_readers.line_file_readers.json_file import (
+    JsonFileReader,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.json_log import (
+    JsonLogReader,
+)
+from microbit_projects_tools.readers.line_readers.serial_port import SERIAL_PORT_KEY
 from microbit_projects_tools.senders.thingspeak import SendReport
 from microbit_projects_tools.traffic import TrafficMeter
 from microbit_projects_tools.upload import build_data_file_reader

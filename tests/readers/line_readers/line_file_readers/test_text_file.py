@@ -14,7 +14,7 @@ from microbit_projects_tools.models.data import (
     DataInteger,
     DataString,
 )
-from microbit_projects_tools.readers.text_file import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.text_file import (
     TextFileDataInfo,
     TextFileReader,
     TextFileReaderConfig,
