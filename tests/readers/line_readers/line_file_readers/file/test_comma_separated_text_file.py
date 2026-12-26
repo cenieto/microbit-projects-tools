@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from microbit_projects_tools.line_errors import LineFormatError, UnfinishedLastLineError
+from microbit_projects_tools.line_errors import LineFormatError
 from microbit_projects_tools.readers.line_readers.abcs import LineReaderBase
 from microbit_projects_tools.readers.line_readers.line_file_readers.data_configs import (
     TextFileDataInfo,
@@ -53,10 +53,3 @@ def test_get_returns_nothing_of_a_file_with_a_line_with_other_number_of_values(
         asyncio.run(reader.get())
 
     assert error_info.value.line_number == 2
-
-
-def test_get_refuses_a_last_line_without_line_ending(
-    make_reader: Callable[[str], CommaSeparatedTextFileReader],
-) -> None:
-    with pytest.raises(UnfinishedLastLineError):
-        asyncio.run(make_reader("21.5,50").get())

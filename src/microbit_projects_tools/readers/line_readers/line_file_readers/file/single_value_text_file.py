@@ -8,14 +8,15 @@ from typing import Literal
 
 from pydantic import Field
 
-from microbit_projects_tools.line_chunkers.file_line import FileLineChunker
 from microbit_projects_tools.line_parsers.single_value import SingleValueLineParser
 from microbit_projects_tools.readers.line_readers.line_file_readers.abcs import (
-    LineFileReaderBase,
     LineFileReaderConfig,
 )
 from microbit_projects_tools.readers.line_readers.line_file_readers.data_configs import (
     TextFileDataInfo,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.file.abcs import (
+    FinishedFileReaderBase,
 )
 
 
@@ -30,25 +31,17 @@ class SingleValueTextFileReaderConfig(LineFileReaderConfig):
     )
 
 
-class SingleValueTextFileReader(LineFileReaderBase):
+class SingleValueTextFileReader(FinishedFileReaderBase):
     """
-    Reader of the values of a text file, one line per call.
-
-    The file is not modified: the reader remembers its position. When get() returns an
-    empty list, the file has ended. Every line, also the last one, must end with a line
-    ending.
+    Reader of a finished text file with one value per line.
     """
 
     def __init__(self, config: SingleValueTextFileReaderConfig) -> None:
         """
-        Builds the reader from its chunker and its parser.
+        Builds the reader with its parser.
 
         Args:
             config: The configuration, with the path of the file and the dtype, the key
                 and the units of the values.
         """
-        super().__init__(
-            config,
-            line_chunker=FileLineChunker(config.file_path),
-            line_parser=SingleValueLineParser(config.data_config),
-        )
+        super().__init__(config, line_parser=SingleValueLineParser(config.data_config))

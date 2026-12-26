@@ -7,15 +7,16 @@ from typing import Literal
 
 from pydantic import Field
 
-from microbit_projects_tools.line_chunkers.log_line import LogLineChunker
 from microbit_projects_tools.line_parsers.json_line import JsonLineParser
 from microbit_projects_tools.readers.line_readers.data_configs import (
     DATA_CONFIGS_DESCRIPTION,
     DataInfoList,
 )
 from microbit_projects_tools.readers.line_readers.line_file_readers.abcs import (
-    LineFileReaderBase,
     LineFileReaderConfig,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.log.abcs import (
+    LogFileReaderBase,
 )
 
 
@@ -30,21 +31,16 @@ class JsonLogReaderConfig(LineFileReaderConfig):
     )
 
 
-class JsonLogReader(LineFileReaderBase):
+class JsonLogReader(LogFileReaderBase):
     """
-    Reader of the lines of a log. When get() returns an empty list there is nothing new
-    for now; later calls return the lines that are added.
+    Reader of a log with one JSON object per line.
     """
 
     def __init__(self, config: JsonLogReaderConfig) -> None:
         """
-        Builds the reader from its chunker and its parser.
+        Builds the reader with its parser.
 
         Args:
             config: The configuration, with the data to expect and the path of the log.
         """
-        super().__init__(
-            config,
-            line_chunker=LogLineChunker(config.file_path),
-            line_parser=JsonLineParser(config.data_configs),
-        )
+        super().__init__(config, line_parser=JsonLineParser(config.data_configs))

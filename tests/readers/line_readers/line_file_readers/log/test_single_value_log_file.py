@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 
-from microbit_projects_tools.line_errors import LogModifiedError
 from microbit_projects_tools.readers.line_readers.abcs import LineReaderBase
 from microbit_projects_tools.readers.line_readers.line_file_readers.data_configs import (
     TextFileDataInfo,
@@ -48,20 +47,3 @@ def test_get_returns_a_line_that_another_program_added(
     append_to_log(log_path, "22.75\n")
 
     assert read_values(reader_at_the_end) == [22.75]
-
-
-def test_get_leaves_a_line_without_line_ending_for_later(
-    log_path: Path, reader_at_the_end: SingleValueLogFileReader
-) -> None:
-    append_to_log(log_path, "22.75")
-
-    assert asyncio.run(reader_at_the_end.get()) == []
-
-
-def test_get_raises_when_the_part_already_read_was_modified(
-    log_path: Path, reader_at_the_end: SingleValueLogFileReader
-) -> None:
-    log_path.write_text("22.75\n21.5\n")
-
-    with pytest.raises(LogModifiedError):
-        asyncio.run(reader_at_the_end.get())

@@ -7,14 +7,15 @@ from typing import Literal
 
 from pydantic import Field
 
-from microbit_projects_tools.line_chunkers.log_line import LogLineChunker
 from microbit_projects_tools.line_parsers.single_value import SingleValueLineParser
 from microbit_projects_tools.readers.line_readers.line_file_readers.abcs import (
-    LineFileReaderBase,
     LineFileReaderConfig,
 )
 from microbit_projects_tools.readers.line_readers.line_file_readers.data_configs import (
     TextFileDataInfo,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.log.abcs import (
+    LogFileReaderBase,
 )
 
 
@@ -29,24 +30,17 @@ class SingleValueLogFileReaderConfig(LineFileReaderConfig):
     )
 
 
-class SingleValueLogFileReader(LineFileReaderBase):
+class SingleValueLogFileReader(LogFileReaderBase):
     """
-    Reader of the values of a log, one line per call.
-
-    When get() returns an empty list there is nothing new for now; later calls return the
-    lines that are added.
+    Reader of a log with one value per line.
     """
 
     def __init__(self, config: SingleValueLogFileReaderConfig) -> None:
         """
-        Builds the reader from its chunker and its parser.
+        Builds the reader with its parser.
 
         Args:
             config: The configuration, with the path of the file and what is known of
                 its values.
         """
-        super().__init__(
-            config,
-            line_chunker=LogLineChunker(config.file_path),
-            line_parser=SingleValueLineParser(config.data_config),
-        )
+        super().__init__(config, line_parser=SingleValueLineParser(config.data_config))
