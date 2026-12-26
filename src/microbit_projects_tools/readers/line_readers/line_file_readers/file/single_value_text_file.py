@@ -1,5 +1,7 @@
 """
-Reader of a text file with one value per line, such as "21.5".
+Reader of a finished text file with one value per line, such as "21.5".
+
+For a file that another program is still writing, see log/single_value_log_file.py.
 """
 
 from typing import Literal
@@ -8,34 +10,27 @@ from pydantic import Field
 
 from microbit_projects_tools.line_chunkers.file_line import FileLineChunker
 from microbit_projects_tools.line_parsers.single_value import SingleValueLineParser
-from microbit_projects_tools.models.data import DataInfo, Dtype
 from microbit_projects_tools.readers.line_readers.line_file_readers.abcs import (
     LineFileReaderBase,
     LineFileReaderConfig,
 )
+from microbit_projects_tools.readers.line_readers.line_file_readers.data_configs import (
+    TextFileDataInfo,
+)
 
 
-class TextFileDataInfo(DataInfo):
+class SingleValueTextFileReaderConfig(LineFileReaderConfig):
     """
-    The DataInfo of the values of a text file: the dtype is required, because a line
-    does not tell whether "21" is a number or a text.
-    """
-
-    dtype: Dtype = Field(..., description="The type of the values of the file.")
-
-
-class TextFileReaderConfig(LineFileReaderConfig):
-    """
-    Configuration class for the TextFileReader.
+    Configuration class for the SingleValueTextFileReader.
     """
 
-    reader_type: Literal["text_file"] = "text_file"
+    reader_type: Literal["single_value_text_file"] = "single_value_text_file"
     data_config: TextFileDataInfo = Field(
         ..., description="The key, the dtype and the units of the Data."
     )
 
 
-class TextFileReader(LineFileReaderBase):
+class SingleValueTextFileReader(LineFileReaderBase):
     """
     Reader of the values of a text file, one line per call.
 
@@ -44,7 +39,7 @@ class TextFileReader(LineFileReaderBase):
     ending.
     """
 
-    def __init__(self, config: TextFileReaderConfig) -> None:
+    def __init__(self, config: SingleValueTextFileReaderConfig) -> None:
         """
         Builds the reader from its chunker and its parser.
 

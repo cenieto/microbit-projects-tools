@@ -7,10 +7,12 @@ from pydantic import ValidationError
 
 from microbit_projects_tools.builder import build_reader
 from microbit_projects_tools.pipeline import DataPipelineConfig
-from microbit_projects_tools.readers.line_readers.line_file_readers.text_file import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.data_configs import (
     TextFileDataInfo,
-    TextFileReader,
-    TextFileReaderConfig,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.file.single_value_text_file import (
+    SingleValueTextFileReader,
+    SingleValueTextFileReaderConfig,
 )
 from microbit_projects_tools.senders.screen import ScreenSenderConfig
 from microbit_projects_tools.senders.thingspeak import ThingSpeakSenderConfig
@@ -46,10 +48,10 @@ def test_loads_readers_from_yaml(
         tmp_path,
         """
 readers:
-  - reader_type: text_file
+  - reader_type: single_value_text_file
     data_config: {key: temperature, dtype: float, units: C}
     file_path: data/temperature.txt
-  - reader_type: text_file
+  - reader_type: single_value_text_file
     data_config: {key: humidity, dtype: integer}
     file_path: data/humidity.txt
 """
@@ -60,12 +62,12 @@ readers:
 
     assert len(settings.readers) == 2
     first, second = settings.readers
-    assert isinstance(first, TextFileReaderConfig)
+    assert isinstance(first, SingleValueTextFileReaderConfig)
     assert first.data_config == TextFileDataInfo(
         key="temperature", dtype="float", units="C"
     )
     assert first.file_path == Path("data/temperature.txt")
-    assert isinstance(second, TextFileReaderConfig)
+    assert isinstance(second, SingleValueTextFileReaderConfig)
     assert second.data_config == TextFileDataInfo(key="humidity", dtype="integer")
 
 
@@ -73,13 +75,13 @@ def test_default_file_is_config_yaml_in_working_dir(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     (tmp_path / "config.yaml").write_text(
-        "readers:\n  - {reader_type: text_file, data_config: {key: t, dtype: float}, file_path: t.txt}\n"
+        "readers:\n  - {reader_type: single_value_text_file, data_config: {key: t, dtype: float}, file_path: t.txt}\n"
         + SENDERS
     )
     monkeypatch.chdir(tmp_path)
 
     reader = Settings().readers[0]
-    assert isinstance(reader, TextFileReaderConfig)
+    assert isinstance(reader, SingleValueTextFileReaderConfig)
     assert reader.data_config.key == "t"
 
 
@@ -87,12 +89,12 @@ def test_env_overrides_yaml(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     use_settings_file(
         monkeypatch,
         tmp_path,
-        "readers:\n  - {reader_type: text_file, data_config: {key: yaml, dtype: float}, file_path: t.txt}\n"
+        "readers:\n  - {reader_type: single_value_text_file, data_config: {key: yaml, dtype: float}, file_path: t.txt}\n"
         + SENDERS,
     )
     readers = [
         {
-            "reader_type": "text_file",
+            "reader_type": "single_value_text_file",
             "data_config": {"key": "env", "dtype": "float"},
             "file_path": "e.txt",
         }
@@ -100,7 +102,7 @@ def test_env_overrides_yaml(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     monkeypatch.setenv("MICROBIT_TOOLS_READERS", json.dumps(readers))
 
     reader = Settings().readers[0]
-    assert isinstance(reader, TextFileReaderConfig)
+    assert isinstance(reader, SingleValueTextFileReaderConfig)
     assert reader.data_config.key == "env"
 
 
@@ -110,13 +112,13 @@ def test_settings_build_readers(
     use_settings_file(
         monkeypatch,
         tmp_path,
-        "readers:\n  - {reader_type: text_file, data_config: {key: t, dtype: float}, file_path: t.txt}\n"
+        "readers:\n  - {reader_type: single_value_text_file, data_config: {key: t, dtype: float}, file_path: t.txt}\n"
         + SENDERS,
     )
 
     readers = [build_reader(config) for config in Settings().readers]
 
-    assert isinstance(readers[0], TextFileReader)
+    assert isinstance(readers[0], SingleValueTextFileReader)
 
 
 def test_settings_are_frozen(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -142,7 +144,7 @@ def test_settings_are_frozen(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
             id="missing reader_type",
         ),
         pytest.param(
-            "readers:\n  - {reader_type: text_file, data_config: {key: t, dtype: float}}\n"
+            "readers:\n  - {reader_type: single_value_text_file, data_config: {key: t, dtype: float}}\n"
             + SENDERS,
             id="missing file_path",
         ),

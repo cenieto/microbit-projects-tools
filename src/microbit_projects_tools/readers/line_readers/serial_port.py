@@ -2,7 +2,7 @@
 Reader of the lines that the micro:bit writes to its USB serial port.
 
 The micro:bit program writes one JSON object per line, as in
-line_file_readers/json_file.py. Each call to get() takes everything that has arrived at
+line_file_readers/file/json_file.py. Each call to get() takes everything that has arrived at
 the port since the last call and keeps only the LAST complete line: if several arrived,
 the older ones are out of date. If no complete line arrived, the result is empty and
 nothing is uploaded.

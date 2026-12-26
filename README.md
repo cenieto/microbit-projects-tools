@@ -86,8 +86,8 @@ Cada línea va a una entrada del canal:
 
 El programa es una tubería (`DataPipeline`) que, una vez por intervalo, pide los datos a un *reader*, los pasa por los *transformers* y se los da a cada *sender*:
 
-- `readers/line_readers/abcs.py`: `LineReaderBase`, el lector genérico de líneas. Junta un *chunker*, que saca las líneas de la fuente (`line_chunkers/`: fichero terminado, log o puerto serie), y un *parser*, que entiende cada línea (`line_parsers/`: JSON o un valor suelto).
-- `json_file.py` y `json_log.py`, en `readers/line_readers/line_file_readers/`: `JsonFileReader` y `JsonLogReader`, para un fichero terminado y para un log; cada llamada devuelve los datos de la siguiente línea.
+- `readers/line_readers/abcs.py`: `LineReaderBase`, el lector genérico de líneas. Junta un *chunker*, que saca las líneas de la fuente (`line_chunkers/`: fichero terminado, log o puerto serie), y un *parser*, que entiende cada línea (`line_parsers/`: JSON, un valor suelto o valores separados por comas).
+- `readers/line_readers/line_file_readers/`: los lectores de ficheros; cada llamada devuelve los datos de la siguiente línea. En `file/`, los de un fichero terminado, y en `log/`, los de un fichero en el que otro programa sigue escribiendo. Hay tres en cada carpeta: un objeto JSON por línea (`JsonFileReader`, `JsonLogReader`), un valor por línea (`SingleValueTextFileReader`, `SingleValueLogFileReader`) y varios valores separados por comas (`CommaSeparatedTextFileReader`, `CommaSeparatedLogFileReader`).
 - `ports.py`: busca el puerto de la micro:bit por sus identificadores USB.
 - `readers/line_readers/serial_port.py`: `SerialPortReader` vacía el búfer del puerto de la micro:bit y se queda con la última línea.
 - `readers/timestamp.py`: la hora de la subida.

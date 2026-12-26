@@ -1,6 +1,6 @@
 """
 Reader of a log with one complete JSON object per line, to which another program may
-still be adding lines. The lines are like those of json_file.py.
+still be adding lines. The lines are like those of file/json_file.py.
 """
 
 from typing import Literal

@@ -34,10 +34,10 @@ from microbit_projects_tools.readers.line_readers.abcs import ParsedLine
 from microbit_projects_tools.readers.line_readers.line_file_readers.abcs import (
     LineFileReaderBase,
 )
-from microbit_projects_tools.readers.line_readers.line_file_readers.json_file import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.file.json_file import (
     JsonFileReaderConfig,
 )
-from microbit_projects_tools.readers.line_readers.line_file_readers.json_log import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.log.json_log import (
     JsonLogReaderConfig,
 )
 from microbit_projects_tools.readers.line_readers.serial_port import (

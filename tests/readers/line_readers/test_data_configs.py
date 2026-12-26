@@ -6,10 +6,10 @@ from pydantic import TypeAdapter, ValidationError
 from microbit_projects_tools.models.data import DataInfo
 from microbit_projects_tools.readers.abcs import ReaderAbstractConfig
 from microbit_projects_tools.readers.line_readers.data_configs import DataInfoList
-from microbit_projects_tools.readers.line_readers.line_file_readers.json_file import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.file.json_file import (
     JsonFileReaderConfig,
 )
-from microbit_projects_tools.readers.line_readers.line_file_readers.json_log import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.log.json_log import (
     JsonLogReaderConfig,
 )
 from microbit_projects_tools.readers.line_readers.serial_port import (

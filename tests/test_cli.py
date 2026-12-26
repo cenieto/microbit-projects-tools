@@ -9,10 +9,10 @@ import serial
 from microbit_projects_tools import cli
 from microbit_projects_tools.models.data import Data, DataError
 from microbit_projects_tools.ports import SerialPortInfo
-from microbit_projects_tools.readers.line_readers.line_file_readers.json_file import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.file.json_file import (
     JsonFileReader,
 )
-from microbit_projects_tools.readers.line_readers.line_file_readers.json_log import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.log.json_log import (
     JsonLogReader,
 )
 from microbit_projects_tools.readers.line_readers.serial_port import SERIAL_PORT_KEY

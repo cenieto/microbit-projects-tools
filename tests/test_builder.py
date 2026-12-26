@@ -12,19 +12,30 @@ from microbit_projects_tools.builder import (
     build_transformer,
 )
 from microbit_projects_tools.pipeline import DataPipeline
-from microbit_projects_tools.readers.abcs import ReaderAbstractConfig
-from microbit_projects_tools.readers.line_readers.line_file_readers.json_file import (
+from microbit_projects_tools.readers.abcs import ReaderAbstract, ReaderAbstractConfig
+from microbit_projects_tools.readers.line_readers.line_file_readers.data_configs import (
+    TextFileDataInfo,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.file.comma_separated_text_file import (
+    CommaSeparatedTextFileReader,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.file.json_file import (
     JsonFileReader,
     JsonFileReaderConfig,
 )
-from microbit_projects_tools.readers.line_readers.line_file_readers.json_log import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.file.single_value_text_file import (
+    SingleValueTextFileReader,
+    SingleValueTextFileReaderConfig,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.log.comma_separated_log_file import (
+    CommaSeparatedLogFileReader,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.log.json_log import (
     JsonLogReader,
     JsonLogReaderConfig,
 )
-from microbit_projects_tools.readers.line_readers.line_file_readers.text_file import (
-    TextFileDataInfo,
-    TextFileReader,
-    TextFileReaderConfig,
+from microbit_projects_tools.readers.line_readers.line_file_readers.log.single_value_log_file import (
+    SingleValueLogFileReader,
 )
 from microbit_projects_tools.readers.sequence import (
     SequenceReader,
@@ -50,16 +61,18 @@ from microbit_projects_tools.transformers.identity import (
     IdentityTransformerConfig,
 )
 
+TEMPERATURE = {"key": "temperature", "dtype": "float"}
 
-def test_builds_text_file_reader() -> None:
-    config = TextFileReaderConfig(
+
+def test_builds_single_value_text_file_reader() -> None:
+    config = SingleValueTextFileReaderConfig(
         file_path=Path("data.txt"),
         data_config=TextFileDataInfo(key="t", dtype="float"),
     )
 
     reader = build_reader(config)
 
-    assert isinstance(reader, TextFileReader)
+    assert isinstance(reader, SingleValueTextFileReader)
     assert reader.config is config
 
 
@@ -73,7 +86,7 @@ def test_unregistered_config_raises() -> None:
 
 def text_file(key: str, path: Path) -> dict[str, object]:
     return {
-        "reader_type": "text_file",
+        "reader_type": "single_value_text_file",
         "data_config": {"key": key, "dtype": "float"},
         "file_path": str(path),
     }
@@ -96,9 +109,9 @@ def test_builds_nested_sequence_downstream_first(tmp_path: Path) -> None:
 
     assert isinstance(reader, SequenceReader)
     first, second = reader.readers
-    assert isinstance(first, TextFileReader)
+    assert isinstance(first, SingleValueTextFileReader)
     assert isinstance(second, SequenceReader)
-    assert isinstance(second.readers[0], TextFileReader)
+    assert isinstance(second.readers[0], SingleValueTextFileReader)
     assert second.readers[0].config is config.readers[1].readers[0]  # type: ignore[union-attr]
 
 
@@ -123,10 +136,10 @@ def test_build_from_settings_reads_all(
     settings_path.write_text(
         f"""
 readers:
-  - {{reader_type: text_file, data_config: {{key: t, dtype: float, units: C}}, file_path: {tmp_path / "t.txt"}}}
+  - {{reader_type: single_value_text_file, data_config: {{key: t, dtype: float, units: C}}, file_path: {tmp_path / "t.txt"}}}
   - reader_type: sequence
     readers:
-      - {{reader_type: text_file, data_config: {{key: p, dtype: float}}, file_path: {tmp_path / "p.txt"}}}
+      - {{reader_type: single_value_text_file, data_config: {{key: p, dtype: float}}, file_path: {tmp_path / "p.txt"}}}
 transformers:
   - {{transformer_type: identity, key: t}}
 senders:
@@ -240,3 +253,30 @@ def test_build_reader_gives_the_data_configs_to_the_parser(
     (data,) = asyncio.run(build_reader(config).get())
 
     assert (data.dtype, data.value, data.units) == ("float", 21.0, "C")
+
+
+@pytest.mark.parametrize(
+    ("raw_config", "reader_class"),
+    [
+        (
+            {"reader_type": "single_value_log_file", "data_config": TEMPERATURE},
+            SingleValueLogFileReader,
+        ),
+        (
+            {"reader_type": "comma_separated_text_file", "data_configs": [TEMPERATURE]},
+            CommaSeparatedTextFileReader,
+        ),
+        (
+            {"reader_type": "comma_separated_log_file", "data_configs": [TEMPERATURE]},
+            CommaSeparatedLogFileReader,
+        ),
+    ],
+)
+def test_build_reader_builds_the_reader_of_its_reader_type(
+    raw_config: dict[str, object], reader_class: type[ReaderAbstract]
+) -> None:
+    config = SequenceReaderConfig.model_validate(
+        {"readers": [{**raw_config, "file_path": "datos.txt"}]}
+    )
+
+    assert type(build_reader(config.readers[0])) is reader_class

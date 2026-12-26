@@ -5,7 +5,7 @@ console saves them:
     {"field1":1798101720,"field2":21,"field3":1013,"field4":50,"field5":3.9}
     {"field1":1798101740,"field2":22,"field3":1012,"field4":51,"field5":3.9}
 
-For a file that another program is still writing, see json_log.py.
+For a file that another program is still writing, see log/json_log.py.
 """
 
 from typing import Literal

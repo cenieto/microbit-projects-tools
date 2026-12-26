@@ -14,16 +14,18 @@ from microbit_projects_tools.models.data import (
     DataInteger,
     DataString,
 )
-from microbit_projects_tools.readers.line_readers.line_file_readers.text_file import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.data_configs import (
     TextFileDataInfo,
-    TextFileReader,
-    TextFileReaderConfig,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.file.single_value_text_file import (
+    SingleValueTextFileReader,
+    SingleValueTextFileReaderConfig,
 )
 
 
-def make_reader(path: Path) -> TextFileReader:
-    return TextFileReader(
-        TextFileReaderConfig(
+def make_reader(path: Path) -> SingleValueTextFileReader:
+    return SingleValueTextFileReader(
+        SingleValueTextFileReaderConfig(
             file_path=path, data_config=TextFileDataInfo(key="test", dtype="string")
         )
     )
@@ -71,12 +73,12 @@ def test_get_raises_when_the_file_does_not_exist(tmp_path: Path) -> None:
 def test_get_returns_validated_float(tmp_path: Path) -> None:
     path = tmp_path / "data.txt"
     path.write_text("21.5\n")
-    config = TextFileReaderConfig(
+    config = SingleValueTextFileReaderConfig(
         file_path=path,
         data_config=TextFileDataInfo(key="temperature", dtype="float", units="C"),
     )
 
-    (data,) = asyncio.run(TextFileReader(config).get())
+    (data,) = asyncio.run(SingleValueTextFileReader(config).get())
 
     assert isinstance(data, DataFloat)
     assert (data.key, data.value, data.units) == ("temperature", 21.5, "C")
@@ -85,11 +87,11 @@ def test_get_returns_validated_float(tmp_path: Path) -> None:
 def test_get_returns_validated_integer(tmp_path: Path) -> None:
     path = tmp_path / "data.txt"
     path.write_text("55\n")
-    config = TextFileReaderConfig(
+    config = SingleValueTextFileReaderConfig(
         file_path=path, data_config=TextFileDataInfo(key="humidity", dtype="integer")
     )
 
-    (data,) = asyncio.run(TextFileReader(config).get())
+    (data,) = asyncio.run(SingleValueTextFileReader(config).get())
 
     assert isinstance(data, DataInteger)
     assert data.value == 55
@@ -111,12 +113,12 @@ def test_get_refuses_the_file_when_a_value_is_not_valid_for_the_dtype(
 ) -> None:
     path = tmp_path / "data.txt"
     path.write_text("21.5\nabc\n")
-    config = TextFileReaderConfig(
+    config = SingleValueTextFileReaderConfig(
         file_path=path, data_config=TextFileDataInfo(key="temperature", dtype="float")
     )
 
     with pytest.raises(LineFormatError) as error_info:
-        asyncio.run(TextFileReader(config).get())
+        asyncio.run(SingleValueTextFileReader(config).get())
 
     assert error_info.value.line_number == 2
 
@@ -126,13 +128,13 @@ def test_get_gives_a_data_error_for_an_invalid_value_when_it_is_not_verified(
 ) -> None:
     path = tmp_path / "data.txt"
     path.write_text("abc\n")
-    config = TextFileReaderConfig(
+    config = SingleValueTextFileReaderConfig(
         file_path=path,
         data_config=TextFileDataInfo(key="temperature", dtype="float"),
         verify_format_before_sending=False,
     )
 
-    (item,) = asyncio.run(TextFileReader(config).get())
+    (item,) = asyncio.run(SingleValueTextFileReader(config).get())
 
     assert isinstance(item, DataError)
     assert item.key == "temperature"
@@ -140,14 +142,14 @@ def test_get_gives_a_data_error_for_an_invalid_value_when_it_is_not_verified(
 
 def test_invalid_dtype_rejected_at_config() -> None:
     with pytest.raises(ValidationError):
-        TextFileReaderConfig(
+        SingleValueTextFileReaderConfig(
             file_path=Path("x"), data_config=TextFileDataInfo(key="k", dtype="flot")
         )  # type: ignore[arg-type]
 
 
 def test_unknown_config_field_rejected() -> None:
     with pytest.raises(ValidationError):
-        TextFileReaderConfig(
+        SingleValueTextFileReaderConfig(
             file_path=Path("x"),
             data_config=TextFileDataInfo(key="k", dtype="float"),
             uniit="C",
@@ -156,4 +158,4 @@ def test_unknown_config_field_rejected() -> None:
 
 def test_config_needs_the_dtype(tmp_path: Path) -> None:
     with pytest.raises(ValidationError):
-        TextFileReaderConfig(file_path=tmp_path, key="t")  # type: ignore[call-arg]
+        SingleValueTextFileReaderConfig(file_path=tmp_path, key="t")  # type: ignore[call-arg]

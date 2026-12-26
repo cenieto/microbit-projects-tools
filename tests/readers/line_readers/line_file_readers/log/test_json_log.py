@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from microbit_projects_tools.line_errors import LineFormatError, LogModifiedError
-from microbit_projects_tools.readers.line_readers.line_file_readers.json_log import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.log.json_log import (
     JsonLogReader,
     JsonLogReaderConfig,
 )
