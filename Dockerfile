@@ -15,8 +15,10 @@ WORKDIR /app
 
 # Dependencies first, so code edits do not invalidate this layer.
 COPY pyproject.toml uv.lock ./
+COPY packages/roby/pyproject.toml packages/roby/
+COPY packages/microbit-tools/pyproject.toml packages/microbit-tools/
 RUN --mount=type=cache,target=/tmp/uv-cache \
-    uv sync --locked --no-dev --no-install-project
+    uv sync --locked --no-dev --no-install-workspace
 
 COPY . .
 RUN --mount=type=cache,target=/tmp/uv-cache \

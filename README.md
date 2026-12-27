@@ -99,7 +99,7 @@ El programa es una tubería (`DataPipeline`) que, una vez por intervalo, pide lo
 - `messages.py`: traduce lo que pasa (errores de red, líneas sin JSON...) a mensajes cortos para la ventana.
 - `cli.py`: la línea de órdenes (`fichero`, `log` y `usb`), que monta la tubería, cuenta el consumo y la ejecuta hasta que se acaba el fichero (`fichero`) o hasta `Ctrl+C` (`log` y `usb`).
 
-La tubería también se puede montar desde un fichero YAML: copia [config.example.yaml](config.example.yaml) a `config.yaml` (git lo ignora) y ejecuta `python -m microbit_projects_tools.main`.
+La tubería también se puede montar desde un fichero YAML: copia [config.example.yaml](config.example.yaml) a `config.yaml` (git lo ignora) y ejecuta `python -m roby.main`.
 
 ## Desarrollo
 
@@ -111,7 +111,7 @@ Hace falta Docker. Desde la raíz del repositorio:
 ./stack test           # pytest
 ./stack ruff           # ruff check --fix
 ./stack format         # ruff format
-./stack mypy src tests # mypy
+./stack mypy packages # mypy
 ./stack run "estacion-thingspeak fichero --help"
 ./stack run "estacion-thingspeak usb --help"
 ./stack down           # Elimina el contenedor

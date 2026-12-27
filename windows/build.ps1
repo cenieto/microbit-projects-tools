@@ -21,7 +21,7 @@ if ($LASTEXITCODE -ne 0) { throw "venv failed" }
 $venvPython = ".venv-windows\Scripts\python.exe"
 
 & $venvPython -m pip install --quiet --upgrade pip
-& $venvPython -m pip install --quiet . "pyinstaller>=6.11,<7"
+& $venvPython -m pip install --quiet .\packages\roby .\packages\microbit-tools "pyinstaller>=6.11,<7"
 if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 
 # The command line first: the window carries it inside.

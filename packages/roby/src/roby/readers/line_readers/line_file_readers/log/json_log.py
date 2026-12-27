@@ -1,0 +1,46 @@
+"""
+Reader of a log with one complete JSON object per line, to which another program may
+still be adding lines. The lines are like those of file/json_file.py.
+"""
+
+from typing import Literal
+
+from pydantic import Field
+
+from roby.line_parsers.json_line import JsonLineParser
+from roby.readers.line_readers.data_configs import (
+    DATA_CONFIGS_DESCRIPTION,
+    DataInfoList,
+)
+from roby.readers.line_readers.line_file_readers.abcs import (
+    LineFileReaderConfig,
+)
+from roby.readers.line_readers.line_file_readers.log.abcs import (
+    LogFileReaderBase,
+)
+
+
+class JsonLogReaderConfig(LineFileReaderConfig):
+    """
+    Configuration class for the JsonLogReader.
+    """
+
+    reader_type: Literal["json_log"] = "json_log"
+    data_configs: DataInfoList | None = Field(
+        None, description=DATA_CONFIGS_DESCRIPTION
+    )
+
+
+class JsonLogReader(LogFileReaderBase):
+    """
+    Reader of a log with one JSON object per line.
+    """
+
+    def __init__(self, config: JsonLogReaderConfig) -> None:
+        """
+        Builds the reader with its parser.
+
+        Args:
+            config: The configuration, with the data to expect and the path of the log.
+        """
+        super().__init__(config, line_parser=JsonLineParser(config.data_configs))
