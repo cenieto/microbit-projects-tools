@@ -9,6 +9,9 @@ from microbit_projects_tools.readers.abcs import (
     ReaderAbstract,
     ReaderAbstractConfig,
 )
+from microbit_projects_tools.readers.line_readers.line_file_readers.array_text_file import (
+    ArrayTextFileReaderConfig,
+)
 from microbit_projects_tools.readers.line_readers.line_file_readers.json_file import (
     JsonFileReaderConfig,
 )
@@ -45,6 +48,7 @@ class SequenceReaderConfig(ReaderAbstractConfig):
 # Every reader configuration class goes in this union; reader_type picks the class.
 ReaderConfig = Annotated[
     TextFileReaderConfig
+    | ArrayTextFileReaderConfig
     | JsonFileReaderConfig
     | JsonLogReaderConfig
     | SerialPortReaderConfig

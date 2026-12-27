@@ -2,6 +2,10 @@ from typing import Any
 
 from microbit_projects_tools.pipeline import DataPipeline
 from microbit_projects_tools.readers.abcs import ReaderAbstract, ReaderAbstractConfig
+from microbit_projects_tools.readers.line_readers.line_file_readers.array_text_file import (
+    ArrayTextFileReader,
+    ArrayTextFileReaderConfig,
+)
 from microbit_projects_tools.readers.line_readers.line_file_readers.json_file import (
     JsonFileReader,
     JsonFileReaderConfig,
@@ -50,6 +54,7 @@ from microbit_projects_tools.transformers.identity import (
 
 READERS: dict[type[ReaderAbstractConfig], type[ReaderAbstract]] = {
     TextFileReaderConfig: TextFileReader,
+    ArrayTextFileReaderConfig: ArrayTextFileReader,
     JsonFileReaderConfig: JsonFileReader,
     JsonLogReaderConfig: JsonLogReader,
     SerialPortReaderConfig: SerialPortReader,
