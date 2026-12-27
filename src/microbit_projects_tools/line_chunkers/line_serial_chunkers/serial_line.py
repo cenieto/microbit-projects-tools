@@ -12,6 +12,9 @@ from microbit_projects_tools.line_chunkers.abcs import (
     decode_complete_lines,
 )
 
+WRITE_TIMEOUT_IN_SECONDS = 1.0
+"""How long write_line() waits if the device at the port does not take the text."""
+
 
 class SerialLineChunker(LineChunkerBase):
     """
@@ -53,6 +56,19 @@ class SerialLineChunker(LineChunkerBase):
         )
         return decode_complete_lines(text_of_complete_lines + line_ending)
 
+    def write_line(self, line_text: str) -> None:
+        """
+        Writes a line to the port, for the device at the other end, opening it if needed.
+
+        Args:
+            line_text: The text of the line, without its line ending.
+
+        Raises:
+            serial.SerialException: If the port cannot be opened or does not take the
+                text.
+        """
+        self._get_open_port().write(line_text.encode() + LINE_ENDING)
+
     def close(self) -> None:
         """
         Closes the port, if it is open, and forgets the line that was arriving.
@@ -67,12 +83,23 @@ class SerialLineChunker(LineChunkerBase):
         """
         Returns the bytes that are waiting at the port, without waiting for more.
         """
-        is_port_closed = self._open_port is None
-        if is_port_closed:
-            self._open_port = serial.Serial(self._port_name, self._baud_rate, timeout=0)
-        open_port = cast(serial.Serial, self._open_port)
+        open_port = self._get_open_port()
         waiting_byte_count = open_port.in_waiting
         has_waiting_bytes = waiting_byte_count > 0
         if has_waiting_bytes:
             return bytes(open_port.read(waiting_byte_count))
         return b""
+
+    def _get_open_port(self) -> serial.Serial:
+        """
+        Returns the port, after opening it if it was closed.
+        """
+        is_port_closed = self._open_port is None
+        if is_port_closed:
+            self._open_port = serial.Serial(
+                self._port_name,
+                self._baud_rate,
+                timeout=0,
+                write_timeout=WRITE_TIMEOUT_IN_SECONDS,
+            )
+        return cast(serial.Serial, self._open_port)
