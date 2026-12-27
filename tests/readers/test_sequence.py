@@ -51,7 +51,7 @@ def sequence(
     config = SequenceReaderConfig(
         readers=[
             {
-                "reader_type": "text_file",
+                "reader_type": "single_value_text_file",
                 "data_config": {"key": "k", "dtype": "float"},
                 "file_path": "x",
             }
@@ -140,7 +140,7 @@ def test_config_parses_nested_sequences() -> None:
         "reader_type": "sequence",
         "readers": [
             {
-                "reader_type": "text_file",
+                "reader_type": "single_value_text_file",
                 "data_config": {"key": "t", "dtype": "float"},
                 "file_path": "t.txt",
             },
@@ -148,7 +148,7 @@ def test_config_parses_nested_sequences() -> None:
                 "reader_type": "sequence",
                 "readers": [
                     {
-                        "reader_type": "text_file",
+                        "reader_type": "single_value_text_file",
                         "data_config": {"key": "p", "dtype": "float"},
                         "file_path": "p.txt",
                     }

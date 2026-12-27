@@ -10,7 +10,9 @@ from pydantic import AfterValidator, Field
 from microbit_projects_tools.models.data import DataInfo
 
 
-def refuse_repeated_keys(data_configs: list[DataInfo]) -> list[DataInfo]:
+def refuse_repeated_keys[DataInfoType: DataInfo](
+    data_configs: list[DataInfoType],
+) -> list[DataInfoType]:
     """
     Checks that every DataInfo of a list has a different key.
 

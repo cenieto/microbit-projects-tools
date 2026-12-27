@@ -11,12 +11,12 @@ Values come from these sources, highest priority first:
 YAML example:
 
     readers:
-      - reader_type: text_file
+      - reader_type: single_value_text_file
         data_config: {key: temperature, dtype: float, units: C}
         file_path: data/temperature.txt
       - reader_type: sequence
         readers:
-          - {reader_type: text_file, data_config: {key: pressure, dtype: float}, file_path: p.txt}
+          - {reader_type: single_value_text_file, data_config: {key: pressure, dtype: float}, file_path: p.txt}
 
     transformers:
       - transformer_type: identity

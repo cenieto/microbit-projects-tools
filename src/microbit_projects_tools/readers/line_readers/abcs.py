@@ -2,10 +2,10 @@
 Generic reader of lines: it puts together a line chunker, which takes the lines out of
 the source, and a line parser, which understands each line.
 
-A new reader is a combination of both, e.g. SerialPortReader in serial_port.py; the
-readers of files are in line_file_readers/. What changes from one source to another goes
-in its chunker (line_chunkers/) and what changes from one format to another in its parser
-(line_parsers/).
+The readers of files, in line_file_readers/, are a combination of both. SerialPortReader,
+in serial_port.py, has the same two pieces, but it does not return every line. What
+changes from one source to another goes in its chunker (line_chunkers/) and what changes
+from one format to another in its parser (line_parsers/).
 """
 
 import asyncio

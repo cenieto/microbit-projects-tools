@@ -2,17 +2,29 @@ from typing import Any
 
 from microbit_projects_tools.pipeline import DataPipeline
 from microbit_projects_tools.readers.abcs import ReaderAbstract, ReaderAbstractConfig
-from microbit_projects_tools.readers.line_readers.line_file_readers.json_file import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.file.comma_separated_text_file import (
+    CommaSeparatedTextFileReader,
+    CommaSeparatedTextFileReaderConfig,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.file.json_file import (
     JsonFileReader,
     JsonFileReaderConfig,
 )
-from microbit_projects_tools.readers.line_readers.line_file_readers.json_log import (
+from microbit_projects_tools.readers.line_readers.line_file_readers.file.single_value_text_file import (
+    SingleValueTextFileReader,
+    SingleValueTextFileReaderConfig,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.log.comma_separated_log_file import (
+    CommaSeparatedLogFileReader,
+    CommaSeparatedLogFileReaderConfig,
+)
+from microbit_projects_tools.readers.line_readers.line_file_readers.log.json_log import (
     JsonLogReader,
     JsonLogReaderConfig,
 )
-from microbit_projects_tools.readers.line_readers.line_file_readers.text_file import (
-    TextFileReader,
-    TextFileReaderConfig,
+from microbit_projects_tools.readers.line_readers.line_file_readers.log.single_value_log_file import (
+    SingleValueLogFileReader,
+    SingleValueLogFileReaderConfig,
 )
 from microbit_projects_tools.readers.line_readers.serial_port import (
     SerialPortReader,
@@ -49,7 +61,10 @@ from microbit_projects_tools.transformers.identity import (
 )
 
 READERS: dict[type[ReaderAbstractConfig], type[ReaderAbstract]] = {
-    TextFileReaderConfig: TextFileReader,
+    SingleValueTextFileReaderConfig: SingleValueTextFileReader,
+    SingleValueLogFileReaderConfig: SingleValueLogFileReader,
+    CommaSeparatedTextFileReaderConfig: CommaSeparatedTextFileReader,
+    CommaSeparatedLogFileReaderConfig: CommaSeparatedLogFileReader,
     JsonFileReaderConfig: JsonFileReader,
     JsonLogReaderConfig: JsonLogReader,
     SerialPortReaderConfig: SerialPortReader,
