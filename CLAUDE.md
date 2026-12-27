@@ -18,11 +18,11 @@ Se aplica a todo el código nuevo y al que se toque:
 - **Controles de flujo sin expresiones**: un `if`, `elif` o `while` solo lleva una variable `bool` (o su negación). La comparación o la combinación (`and`, `or`, `is None`, `isinstance`, `in`, `==`, `<`...) se evalúa antes y se guarda en una variable con nombre que diga qué significa: `is_interval_too_short = seconds < MINIMUM_INTERVAL_S` y después `if is_interval_too_short:`. Una condición de una sola variable o llamada sin argumentos (`if self.run:`) vale tal cual. Si mypy necesita el `isinstance` para saber el tipo, se usa `cast(...)` dentro del bloque.
 - **Nombres verbosos**: toda variable, argumento y función dice qué es o qué hace (`user_email_address`, no `ue`; `calculate_total_price_with_tax`, no `calc`). Nada de `x`, `tmp`, `res`, `val`. Quedan fuera los nombres que impone otra interfaz (métodos de `httpcore`, `argparse`, `logging`, campos de pydantic como `key`/`id`, los métodos abstractos `get`/`send`/`transform` de los *readers*, *senders* y *transformers*).
 - **Funciones pequeñas**: una función hace una cosa. Si tiene lógica compleja, se saca una parte a otra función con nombre propio (por ejemplo `verify_line_of_data_file` y `verify_key_and_value_of_data_file`, en vez de un solo `verify_data_file` con bucles anidados). Como guía, el cuerpo cabe en unas 15 líneas y no anida más de dos niveles.
-- **Excepción conocida**: el `if sys.platform == "win32":` de `line_chunkers/line_file_chunkers/locked_file.py` se queda con la comparación dentro, porque mypy la necesita para entender la plataforma. Las funciones que solo montan interfaces de tkinter o parsers de `argparse` pueden pasar de 15 líneas si son una lista de widgets o de argumentos.
+- **Excepción conocida**: el `if sys.platform == "win32":` de `roby/line_chunkers/line_file_chunkers/locked_file.py` se queda con la comparación dentro, porque mypy la necesita para entender la plataforma. Las funciones que solo montan interfaces de tkinter o parsers de `argparse` pueden pasar de 15 líneas si son una lista de widgets o de argumentos.
 
 ## Comandos
 
-Local, con Docker (`./stack`): `./stack build`, `./stack up`, `./stack test`, `./stack ruff`, `./stack format`, `./stack mypy src tests`.
+Local, con Docker (`./stack`): `./stack build`, `./stack up`, `./stack test`, `./stack ruff`, `./stack format`, `./stack mypy packages`.
 
 Sin Docker (por ejemplo, en Claude Code en la web), con uv:
 
@@ -30,12 +30,14 @@ Sin Docker (por ejemplo, en Claude Code en la web), con uv:
 uv sync
 uv run pytest
 uv run ruff check --fix && uv run ruff format
-uv run mypy src tests
+uv run mypy packages
 ```
 
 Antes de dar un cambio por bueno: pytest, ruff y mypy sin errores.
 
 ## Estructura
+
+Dos paquetes en `packages/`: `roby` (la biblioteca genérica: lectores, parsers, chunkers, tubería, ventana, ThingSpeak, puerto de la micro:bit, todo menos la CLI) y `microbit-tools` (solo `cli.py`, la definición de la línea de órdenes, que usa `roby`). Las rutas de esta sección son relativas a `packages/roby/src/roby/`, salvo `cli.py`, que está en `packages/microbit-tools/src/microbit_projects_tools/`. Las pruebas están en `packages/roby/tests/` y `packages/microbit-tools/tests/`.
 
 Una tubería (`pipeline.DataPipeline`) que, una vez por intervalo, pide datos a un *reader*, los pasa por *transformers* y los da a cada *sender*. Cada pieza tiene una clase de configuración de pydantic (`...Config`) registrada en `builder.py` y en las uniones discriminadas de `readers/sequence.py` y `settings.py`; una pieza nueva va en los tres sitios.
 
@@ -49,7 +51,7 @@ Una tubería (`pipeline.DataPipeline`) que, una vez por intervalo, pide datos a 
     - `file/`, ficheros ya terminados (`FileLineChunker`): `abcs.py` (`FinishedFileReaderBase`), `json_file.py`, `single_value_text_file.py`, `comma_separated_text_file.py`.
     - `log/`, ficheros en los que otro programa sigue escribiendo (`LogLineChunker`): `abcs.py` (`LogFileReaderBase`), `json_log.py`, `single_value_log_file.py`, `comma_separated_log_file.py`.
     - La base de cada carpeta pone el *chunker*; cada lector solo tiene su configuración y su *parser*.
-  - Las pruebas siguen las mismas carpetas en `tests/readers/`. Como `tests/` no tiene `__init__.py`, dos ficheros de pruebas no pueden llamarse igual.
+  - Las pruebas siguen las mismas carpetas en `packages/roby/tests/readers/`. Como `tests/` no tiene `__init__.py`, dos ficheros de pruebas no pueden llamarse igual.
 - **Bases de los lectores** (`readers/abcs.py`): una sola clase abstracta, `ReaderAbstract`, con `get()`, que devuelve una lista de `Data`. `SimulatedReader` y `TimestampReader` heredan de ella; los de ficheros, de `LineReaderBase`. `SerialPortReader` hereda directamente de `ReaderAbstract`: tiene su *chunker* y su *parser* como atributos, porque no devuelve todas las líneas, solo la última.
 - **Configuración de los datos**: cada configuración declara su campo. Los lectores de un solo dato (texto, hora, simulados) tienen `data_config`: una subclase de `DataInfo` que limita el `dtype` (`SimulatedDataInfo`, `TimestampDataInfo`) u obliga a darlo (`TextFileDataInfo`). En los simulados, un `data_config` del YAML sustituye entero al de por defecto: hay que poner también las `units`. Los de JSON (fichero, log, USB) tienen `data_configs`: una `DataInfoList` (`readers/line_readers/data_configs.py`; no vacía y sin claves repetidas), o `None`. Los de valores separados por comas tienen `data_configs` obligatorio: una `TextFileDataInfoList`, con el `dtype` de cada valor y en el orden de la línea.
 - `upload.py`: monta la tubería de subida y valida lo que escribe el usuario y el fichero de datos (`verify_data_file`). La usan la ventana y la línea de órdenes.
@@ -73,7 +75,7 @@ Una tubería (`pipeline.DataPipeline`) que, una vez por intervalo, pide datos a 
 
 ## Windows y el `.exe`
 
-- El código tiene que funcionar en Windows: nada de módulos solo de Unix sin alternativa (ver `line_chunkers/line_file_chunkers/locked_file.py`; `uv run mypy --platform win32 src` revisa los tipos de la parte de Windows).
+- El código tiene que funcionar en Windows: nada de módulos solo de Unix sin alternativa (ver `roby/line_chunkers/line_file_chunkers/locked_file.py`; `uv run mypy --platform win32 packages` revisa los tipos de la parte de Windows).
 - `windows/build.ps1` construye con PyInstaller `dist/estacion-thingspeak-cli.exe` (con consola) y `dist/estacion-thingspeak.exe` (la ventana, sin consola, con el anterior dentro). Solo funciona en Windows.
 - En Linux no se puede construir. El workflow `.github/workflows/windows-exe.yaml` se dispara **al publicar una release**: guarda los programas como artefacto (`estacion-thingspeak`) y los adjunta a la release. Las instrucciones de microbit-projects enlazan a las releases para descargarlo.
 
