@@ -19,7 +19,7 @@ En Windows, el programa es una ventana (`estacion-thingspeak.exe`, sin instalar 
 1. El **número del canal** (*Channel ID*) y la **clave de escritura** (*Write API Key*).
 2. De dónde vienen los datos, en una de las dos pestañas:
     - **Fichero**: un fichero **ya terminado** con un objeto JSON en cada línea, como el de la etapa 0 o el que guarda la consola de MakeCode. Se ponen los **segundos entre envíos** (20 por defecto, 15 como mínimo, que es lo que acepta ThingSpeak gratis) y se elige el **fichero** con el ratón. Al elegirlo, la ventana comprueba su formato y dice si está bien. Lo envía entero y se para solo.
-    - **USB**: el **puerto** de la micro:bit (por ejemplo `COM3`). **Buscar puertos** lo detecta solo: reconoce la micro:bit por sus identificadores USB (0D28:0204) y la deja elegida. El programa mira el cable cada segundo, coge todo lo que ha llegado y sube solo la última línea. Si no ha llegado nada, no sube nada.
+    - **USB**: el **puerto** de la micro:bit (por ejemplo `COM3`). **Buscar puertos** lo detecta solo: reconoce la micro:bit por sus identificadores USB (0D28:0204) y la deja elegida. El programa mira el cable cada segundo, coge todo lo que ha llegado y sube solo la última línea. Si no ha llegado nada, no sube nada. Además, cada 10 segundos le dice la hora del ordenador a la micro:bit (`hora:1798101720`), para el bloque **hora real** de la extensión [`hora-real`](https://github.com/cenieto/microbit-projects-extensions).
 
 **Empezar a enviar** arranca y **Parar** detiene. En el cuadro de mensajes de abajo salen el resultado de la comprobación del fichero y el de cada envío (`Entrada N subida: ... (HTTPS 200; este mensaje ha gastado ...)`), o qué ha fallado.
 

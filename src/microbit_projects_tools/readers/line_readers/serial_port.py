@@ -6,10 +6,16 @@ line_file_readers/json_file.py. Each call to get() takes everything that has arr
 the port since the last call and keeps only the LAST complete line: if several arrived,
 the older ones are out of date. If no complete line arrived, the result is empty and
 nothing is uploaded.
+
+The micro:bit has no clock, so the reader also tells it the time of the computer, in lines
+like "hora:1798101720". The block "hora real" of the MakeCode extension hora-real (in the
+repository microbit-projects-extensions) reads them; other programs ignore them.
 """
 
 import asyncio
 import logging
+import math
+import time
 from typing import Literal
 
 import serial
@@ -33,6 +39,13 @@ SERIAL_PORT_KEY = "serial_port"
 
 MICROBIT_BAUD_RATE = 115200
 """The speed of the USB serial port of the micro:bit."""
+
+
+CLOCK_MESSAGE_PREFIX = "hora:"
+"""Start of the line with the time; the extension hora-real looks for the same text."""
+
+SECONDS_BETWEEN_CLOCK_MESSAGES = 10.0
+"""How often the time is sent: a micro:bit that restarts has forgotten it."""
 
 
 class SerialPortReaderConfig(ReaderAbstractConfig):
@@ -64,15 +77,25 @@ class SerialPortReader(LineReaderBase):
         Args:
             config: The configuration, with the name and the speed of the port.
         """
+        self._serial_line_chunker = SerialLineChunker(config.port, config.baud_rate)
         super().__init__(
             config,
-            line_chunker=SerialLineChunker(config.port, config.baud_rate),
+            line_chunker=self._serial_line_chunker,
             line_parser=JsonLineParser(config.data_configs),
         )
+        self._monotonic_time_of_last_clock_message = -math.inf
+
+    def close(self) -> None:
+        """
+        Closes the port; the time is sent again as soon as it is opened.
+        """
+        super().close()
+        self._monotonic_time_of_last_clock_message = -math.inf
 
     async def get(self) -> list[Data]:
         """
-        Takes everything that arrived at the port and parses the last line.
+        Tells the micro:bit the time, takes everything that arrived at the port and
+        parses the last line.
 
         Returns:
             The Data of the last complete line that is right; an empty list if there is
@@ -80,11 +103,36 @@ class SerialPortReader(LineReaderBase):
             the port is closed, to open it again on the next call.
         """
         try:
-            lines_received = await asyncio.to_thread(self._line_chunker.get_lines)
+            lines_received = await asyncio.to_thread(self._exchange_lines)
         except (serial.SerialException, OSError) as error:
             self.close()
             return [DataError.from_exception(SERIAL_PORT_KEY, error)]
         return self._parse_last_line_that_is_right(lines_received)
+
+    def _exchange_lines(self) -> list[str]:
+        """
+        Sends the time, if it is due, and returns the lines that have arrived.
+        """
+        self._send_time_of_the_computer_if_due()
+        return self._serial_line_chunker.get_lines()
+
+    def _send_time_of_the_computer_if_due(self) -> None:
+        """
+        Writes the Unix timestamp of now, in seconds, to the port every few seconds.
+        """
+        monotonic_time = time.monotonic()
+        seconds_since_last_message = (
+            monotonic_time - self._monotonic_time_of_last_clock_message
+        )
+        is_clock_message_due = (
+            seconds_since_last_message >= SECONDS_BETWEEN_CLOCK_MESSAGES
+        )
+        if is_clock_message_due:
+            unix_timestamp_in_seconds = int(time.time())
+            self._serial_line_chunker.write_line(
+                f"{CLOCK_MESSAGE_PREFIX}{unix_timestamp_in_seconds}"
+            )
+            self._monotonic_time_of_last_clock_message = monotonic_time
 
     def _parse_last_line_that_is_right(self, lines_received: list[str]) -> list[Data]:
         """

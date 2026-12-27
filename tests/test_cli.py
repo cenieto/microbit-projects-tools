@@ -186,6 +186,9 @@ def test_serial_pipeline_posts_only_when_a_line_arrived(
         in_waiting = 0
         waiting = b""
 
+        def write(self, data: bytes) -> int:
+            return len(data)
+
         def read(self, size: int) -> bytes:
             taken, self.waiting = self.waiting, b""
             self.in_waiting = 0

@@ -1,12 +1,14 @@
 """Tests of the reader of the USB serial port, with a fake port."""
 
 import asyncio
+import time
 
 import pytest
 import serial
 
 from microbit_projects_tools.models.data import DataError
 from microbit_projects_tools.readers.line_readers.serial_port import (
+    SECONDS_BETWEEN_CLOCK_MESSAGES,
     SERIAL_PORT_KEY,
     SerialPortReader,
     SerialPortReaderConfig,
@@ -21,6 +23,7 @@ class FakeSerialPort:
 
     def __init__(self) -> None:
         self.waiting_bytes = b""
+        self.written_bytes = b""
         self.read_calls = 0
         self.is_closed = False
 
@@ -33,8 +36,24 @@ class FakeSerialPort:
         taken, self.waiting_bytes = self.waiting_bytes[:size], self.waiting_bytes[size:]
         return taken
 
+    def write(self, data: bytes) -> int:
+        self.written_bytes += data
+        return len(data)
+
     def close(self) -> None:
         self.is_closed = True
+
+
+class FakeClock:
+    """The two clocks of the computer; time passes only when the test says so."""
+
+    def __init__(self) -> None:
+        self.unix_timestamp_in_seconds = 1798101720.9
+        self.monotonic_time_in_seconds = 5.0
+
+    def let_time_pass(self, seconds: float) -> None:
+        self.unix_timestamp_in_seconds += seconds
+        self.monotonic_time_in_seconds += seconds
 
 
 @pytest.fixture
@@ -50,6 +69,15 @@ def reader(fake_port: FakeSerialPort) -> SerialPortReader:
     """A reader over the fake port."""
     config = SerialPortReaderConfig(port="COM3")
     return SerialPortReader(config)
+
+
+@pytest.fixture
+def fake_clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
+    """Makes the reader use a clock that the test moves."""
+    clock = FakeClock()
+    monkeypatch.setattr(time, "time", lambda: clock.unix_timestamp_in_seconds)
+    monkeypatch.setattr(time, "monotonic", lambda: clock.monotonic_time_in_seconds)
+    return clock
 
 
 def test_get_returns_nothing_when_no_line_has_arrived(
@@ -154,3 +182,47 @@ def test_get_skips_a_first_line_that_arrives_cut(
     fake_port.waiting_bytes = b'atura":20}\n'
 
     assert asyncio.run(reader.get()) == []
+
+
+def test_get_tells_the_microbit_the_time_when_the_port_is_opened(
+    reader: SerialPortReader, fake_port: FakeSerialPort, fake_clock: FakeClock
+) -> None:
+    asyncio.run(reader.get())
+
+    assert fake_port.written_bytes == b"hora:1798101720\n"
+
+
+def test_get_does_not_repeat_the_time_before_it_is_due(
+    reader: SerialPortReader, fake_port: FakeSerialPort, fake_clock: FakeClock
+) -> None:
+    asyncio.run(reader.get())
+    fake_port.written_bytes = b""
+    fake_clock.let_time_pass(SECONDS_BETWEEN_CLOCK_MESSAGES - 1)
+
+    asyncio.run(reader.get())
+
+    assert fake_port.written_bytes == b""
+
+
+def test_get_sends_the_new_time_when_it_is_due(
+    reader: SerialPortReader, fake_port: FakeSerialPort, fake_clock: FakeClock
+) -> None:
+    asyncio.run(reader.get())
+    fake_port.written_bytes = b""
+    fake_clock.let_time_pass(SECONDS_BETWEEN_CLOCK_MESSAGES)
+
+    asyncio.run(reader.get())
+
+    assert fake_port.written_bytes == b"hora:1798101730\n"
+
+
+def test_get_sends_the_time_again_after_closing_the_port(
+    reader: SerialPortReader, fake_port: FakeSerialPort, fake_clock: FakeClock
+) -> None:
+    asyncio.run(reader.get())
+    reader.close()
+    fake_port.written_bytes = b""
+
+    asyncio.run(reader.get())
+
+    assert fake_port.written_bytes == b"hora:1798101720\n"

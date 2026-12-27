@@ -9,6 +9,7 @@ class FakeSerialPort:
 
     def __init__(self) -> None:
         self.waiting_bytes = b""
+        self.written_bytes = b""
         self.is_closed = False
 
     @property
@@ -18,6 +19,10 @@ class FakeSerialPort:
     def read(self, size: int) -> bytes:
         taken, self.waiting_bytes = self.waiting_bytes[:size], self.waiting_bytes[size:]
         return taken
+
+    def write(self, data: bytes) -> int:
+        self.written_bytes += data
+        return len(data)
 
     def close(self) -> None:
         self.is_closed = True
@@ -90,3 +95,11 @@ def test_close_forgets_the_line_that_was_arriving(
     fake_port.waiting_bytes = b"one\n"
 
     assert chunker.get_lines() == ["one"]
+
+
+def test_write_line_writes_the_text_with_a_line_ending(
+    chunker: SerialLineChunker, fake_port: FakeSerialPort
+) -> None:
+    chunker.write_line("hora:1798101720")
+
+    assert fake_port.written_bytes == b"hora:1798101720\n"
