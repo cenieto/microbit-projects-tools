@@ -2,7 +2,9 @@ from pathlib import Path
 
 import pytest
 
-from microbit_projects_tools.line_chunkers.log_line import LogLineChunker
+from microbit_projects_tools.line_chunkers.line_file_chunkers.log_line import (
+    LogLineChunker,
+)
 from microbit_projects_tools.line_errors import LogModifiedError
 
 

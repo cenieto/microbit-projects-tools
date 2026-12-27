@@ -3,7 +3,9 @@ Base class of the readers of a log: the readers of this folder only say how each
 parsed.
 """
 
-from microbit_projects_tools.line_chunkers.log_line import LogLineChunker
+from microbit_projects_tools.line_chunkers.line_file_chunkers.log_line import (
+    LogLineChunker,
+)
 from microbit_projects_tools.line_parsers.abcs import LineParserBase
 from microbit_projects_tools.readers.line_readers.line_file_readers.abcs import (
     LineFileReaderBase,

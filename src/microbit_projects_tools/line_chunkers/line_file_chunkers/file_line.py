@@ -5,12 +5,12 @@ Line chunker of a finished file, which other programs cannot change meanwhile.
 from pathlib import Path
 from typing import BinaryIO, cast
 
-from microbit_projects_tools.line_chunkers.abcs import (
+from microbit_projects_tools.line_chunkers.abcs import decode_complete_lines
+from microbit_projects_tools.line_chunkers.line_file_chunkers.abcs import (
     DEFAULT_CHUNK_SIZE_IN_BYTES,
     PositionedLineChunkerBase,
-    decode_complete_lines,
 )
-from microbit_projects_tools.line_chunkers.locked_file import (
+from microbit_projects_tools.line_chunkers.line_file_chunkers.locked_file import (
     open_file_that_others_cannot_modify,
 )
 from microbit_projects_tools.line_errors import UnfinishedLastLineError

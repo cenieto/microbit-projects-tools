@@ -3,7 +3,9 @@ Base class of the readers of a finished file: the readers of this folder only sa
 line is parsed.
 """
 
-from microbit_projects_tools.line_chunkers.file_line import FileLineChunker
+from microbit_projects_tools.line_chunkers.line_file_chunkers.file_line import (
+    FileLineChunker,
+)
 from microbit_projects_tools.line_parsers.abcs import LineParserBase
 from microbit_projects_tools.readers.line_readers.line_file_readers.abcs import (
     LineFileReaderBase,
