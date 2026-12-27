@@ -12,6 +12,9 @@ dependencies = [
 [project.scripts]
 estacion-thingspeak = "microbit_projects_tools.cli:main"
 
+[project.gui-scripts]
+estacion-thingspeak-ventana = "microbit_projects_tools.gui:main"
+
 [tool.uv.sources]
 roby = { workspace = true }
 

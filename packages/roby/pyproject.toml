@@ -10,9 +10,6 @@ dependencies = [
     "pyserial>=3.5,<4",
 ]
 
-[project.gui-scripts]
-estacion-thingspeak-ventana = "roby.gui:main"
-
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

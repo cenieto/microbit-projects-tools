@@ -1,5 +1,5 @@
 """Entry point that PyInstaller turns into estacion-thingspeak.exe: opens the window."""
 
-from roby.gui import main
+from microbit_projects_tools.gui import main
 
 main()
