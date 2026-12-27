@@ -6,10 +6,12 @@ from pathlib import Path
 from typing import BinaryIO
 
 from microbit_projects_tools.line_chunkers.abcs import (
-    DEFAULT_CHUNK_SIZE_IN_BYTES,
     LINE_ENDING,
-    PositionedLineChunkerBase,
     decode_complete_lines,
+)
+from microbit_projects_tools.line_chunkers.line_file_chunkers.abcs import (
+    DEFAULT_CHUNK_SIZE_IN_BYTES,
+    PositionedLineChunkerBase,
 )
 from microbit_projects_tools.line_errors import LogModifiedError
 

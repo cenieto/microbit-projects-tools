@@ -10,7 +10,9 @@ from typing import cast
 
 from pydantic import Field
 
-from microbit_projects_tools.line_chunkers.abcs import PositionedLineChunkerBase
+from microbit_projects_tools.line_chunkers.line_file_chunkers.abcs import (
+    PositionedLineChunkerBase,
+)
 from microbit_projects_tools.line_errors import LineFormatError
 from microbit_projects_tools.line_parsers.abcs import LineParserBase
 from microbit_projects_tools.models.data import Data, DataError

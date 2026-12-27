@@ -15,7 +15,9 @@ from typing import Literal
 import serial
 from pydantic import Field
 
-from microbit_projects_tools.line_chunkers.serial_line import SerialLineChunker
+from microbit_projects_tools.line_chunkers.line_serial_chunkers.serial_line import (
+    SerialLineChunker,
+)
 from microbit_projects_tools.line_errors import LineFormatError
 from microbit_projects_tools.line_parsers.json_line import JsonLineParser
 from microbit_projects_tools.models.data import Data, DataError

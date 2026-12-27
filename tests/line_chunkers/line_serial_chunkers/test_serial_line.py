@@ -1,7 +1,9 @@
 import pytest
 import serial
 
-from microbit_projects_tools.line_chunkers.serial_line import SerialLineChunker
+from microbit_projects_tools.line_chunkers.line_serial_chunkers.serial_line import (
+    SerialLineChunker,
+)
 
 
 class FakeSerialPort:

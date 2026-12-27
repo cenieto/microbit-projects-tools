@@ -3,7 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from microbit_projects_tools.line_chunkers.file_line import FileLineChunker
+from microbit_projects_tools.line_chunkers.line_file_chunkers.file_line import (
+    FileLineChunker,
+)
 from microbit_projects_tools.line_errors import (
     LineFormatError,
     UnfinishedLastLineError,

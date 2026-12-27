@@ -7,7 +7,9 @@ from typing import Literal
 
 from pydantic import Field
 
-from microbit_projects_tools.line_chunkers.log_line import LogLineChunker
+from microbit_projects_tools.line_chunkers.line_file_chunkers.log_line import (
+    LogLineChunker,
+)
 from microbit_projects_tools.line_parsers.json_line import JsonLineParser
 from microbit_projects_tools.readers.line_readers.data_configs import (
     DATA_CONFIGS_DESCRIPTION,
